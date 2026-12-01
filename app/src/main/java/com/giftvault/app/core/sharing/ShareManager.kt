@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.giftvault.app.core.templates.TemplateRegistry
 import com.giftvault.app.core.theme.ThemeManager
+import com.giftvault.app.domain.model.BankCard
 import com.giftvault.app.domain.model.GiftCard
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -20,6 +21,12 @@ enum class ShareMode {
     BURNER_QR,
     BURNER_HTML,
     ACOUSTIC_CHIRP
+}
+
+enum class BankCardShareMode {
+    MASKED_TEXT,
+    FULL_TEXT,
+    VISUAL_CARD
 }
 
 @Singleton
@@ -234,6 +241,147 @@ class ShareManager @Inject constructor(
         } catch (e: Exception) {
             // Fallback to plain text share
             shareCard(card, ShareMode.TRUSTED_UNMASKED)
+        }
+    }
+
+    /**
+     * Shares a Bank Card cleanly with privacy-first defaults (CVV excluded unless explicitly enabled).
+     */
+    fun shareBankCard(
+        card: BankCard,
+        mode: BankCardShareMode = BankCardShareMode.MASKED_TEXT,
+        includeExpiry: Boolean = true,
+        includeFullNumber: Boolean = false,
+        includeCvv: Boolean = false
+    ) {
+        if (mode == BankCardShareMode.VISUAL_CARD) {
+            shareBankCardImage(card, unmaskPan = includeFullNumber, includeExpiry = includeExpiry)
+            return
+        }
+
+        val userName = resolveUserName()
+        val displayPan = if (mode == BankCardShareMode.FULL_TEXT && includeFullNumber) {
+            card.cardNumber.chunked(4).joinToString(" ")
+        } else {
+            card.maskedDisplayNumber
+        }
+        val expiryLine = if (includeExpiry && card.expiryMonth.isNotBlank() && card.expiryYear.isNotBlank()) {
+            "\nValid Thru: ${card.formattedExpiry}"
+        } else ""
+        val cvvLine = if (mode == BankCardShareMode.FULL_TEXT && includeCvv && card.cvv.isNotBlank()) {
+            "\nCVV: ${card.cvv}"
+        } else ""
+        val dueLine = card.dueDayOfMonth?.let { "\nBilling Due Day: Day $it of month" } ?: ""
+
+        val text = buildString {
+            append("\uD83D\uDCB3 BANK CARD DETAILS\n")
+            append("Bank: ${card.bankName} (${card.cardNickname})\n")
+            append("Type: ${card.network.displayName} ${card.tier.displayName} • ${card.cardType.displayName}\n")
+            append("Card Number: $displayPan\n")
+            append("Cardholder: ${card.cardholderName.ifBlank { userName }}")
+            append(expiryLine)
+            append(cvvLine)
+            append(dueLine)
+            append("\n\nShared via GiftVault Pro by \"$userName\"")
+        }
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "${card.bankName} ${card.cardNickname} Card Details")
+            putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, "Share Bank Card").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
+    private fun shareBankCardImage(card: BankCard, unmaskPan: Boolean, includeExpiry: Boolean) {
+        try {
+            val width = 1080
+            val height = 680
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+
+            val colors = when (card.customFinish) {
+                "OBSIDIAN" -> intArrayOf(0xFF020617.toInt(), 0xFF1E293B.toInt(), 0xFF0F172A.toInt())
+                "SAPPHIRE" -> intArrayOf(0xFF0C2461.toInt(), 0xFF1E3799.toInt(), 0xFF0F172A.toInt())
+                "EMERALD" -> intArrayOf(0xFF064E3B.toInt(), 0xFF047857.toInt(), 0xFF022C22.toInt())
+                "AMETHYST" -> intArrayOf(0xFF3B0764.toInt(), 0xFF581C87.toInt(), 0xFF1E1B4B.toInt())
+                "ROSE_GOLD" -> intArrayOf(0xFF4C1D24.toInt(), 0xFF702834.toInt(), 0xFF381218.toInt())
+                else -> intArrayOf(0xFF0F172A.toInt(), 0xFF1E293B.toInt(), 0xFF312E81.toInt())
+            }
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), colors, null, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 44f, 44f, bgPaint)
+
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 4f
+                color = 0x55FFFFFF
+            }
+            canvas.drawRoundRect(2f, 2f, width - 2f, height - 2f, 44f, 44f, borderPaint)
+
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            textPaint.textSize = 46f
+            canvas.drawText(card.bankName.uppercase(), 64f, 108f, textPaint)
+
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xB3FFFFFF.toInt()
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            subPaint.textSize = 26f
+            val badge = "${card.network.displayName.uppercase()} • ${card.cardType.displayName.uppercase()}"
+            canvas.drawText(badge, width - 64f - subPaint.measureText(badge), 100f, subPaint)
+
+            // PAN
+            textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textPaint.textSize = 52f
+            val panText = if (unmaskPan) card.cardNumber.chunked(4).joinToString("  ") else "••••  ••••  ••••  ${card.lastFourDigits}"
+            canvas.drawText(panText, 64f, 360f, textPaint)
+
+            // Holder & Expiry
+            subPaint.textSize = 22f
+            canvas.drawText("CARDHOLDER", 64f, 520f, subPaint)
+            textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textPaint.textSize = 36f
+            canvas.drawText(card.cardholderName.ifBlank { "VALUED CARDHOLDER" }.uppercase(), 64f, 568f, textPaint)
+
+            if (includeExpiry && card.expiryMonth.isNotBlank() && card.expiryYear.isNotBlank()) {
+                val expLabel = "VALID THRU"
+                canvas.drawText(expLabel, width - 64f - subPaint.measureText(expLabel), 520f, subPaint)
+                val expVal = card.formattedExpiry
+                canvas.drawText(expVal, width - 64f - textPaint.measureText(expVal), 568f, textPaint)
+            }
+
+            subPaint.textSize = 22f
+            val footer = "Shared safely via GiftVault Pro"
+            canvas.drawText(footer, (width - subPaint.measureText(footer)) / 2f, height - 34f, subPaint)
+
+            val sharesDir = File(context.cacheDir, "shares").apply { if (!exists()) mkdirs() }
+            val shareFile = File(sharesDir, "bankcard_${card.id}.png")
+            FileOutputStream(shareFile).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+            bitmap.recycle()
+
+            val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Share Bank Card Pass").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: Exception) {
+            shareBankCard(card, BankCardShareMode.MASKED_TEXT, includeExpiry = includeExpiry)
         }
     }
 }

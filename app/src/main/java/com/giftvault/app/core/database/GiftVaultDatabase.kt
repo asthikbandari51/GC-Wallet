@@ -19,7 +19,7 @@ import com.giftvault.app.core.database.entity.*
         TruzteeClaimEntity::class,
         PerkQuotaEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -45,6 +45,13 @@ abstract class GiftVaultDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE bank_cards ADD COLUMN custom_finish TEXT NOT NULL DEFAULT 'DEFAULT'")
                 db.execSQL("ALTER TABLE bank_cards ADD COLUMN badge_tag TEXT DEFAULT NULL")
                 db.execSQL("ALTER TABLE bank_cards ADD COLUMN is_decoy INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bank_cards ADD COLUMN statement_day_of_month INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE bank_cards ADD COLUMN due_day_of_month INTEGER DEFAULT NULL")
             }
         }
     }

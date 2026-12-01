@@ -3,30 +3,41 @@ package com.giftvault.app.core.nfc
 import android.app.Activity
 import android.content.Context
 import android.nfc.NfcAdapter
-import android.nfc.Tag
 import android.nfc.tech.IsoDep
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.giftvault.app.domain.model.CardNetwork
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 data class NfcReadCardResult(
+    val pan: String,
     val lastFourDigits: String,
     val maskedPan: String,
     val expiryMonth: String,
     val expiryYear: String,
-    val network: CardNetwork
+    val network: CardNetwork,
+    val cardholderName: String = "",
+    val applicationLabel: String = ""
 )
 
 class NfcCardReader(private val context: Context) {
 
     private val nfcAdapter: NfcAdapter? = NfcAdapter.getDefaultAdapter(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     val isNfcSupported: Boolean
         get() = nfcAdapter != null
 
     val isNfcEnabled: Boolean
         get() = nfcAdapter?.isEnabled == true
+
+    private fun postError(onError: (String) -> Unit, message: String) {
+        mainHandler.post { onError(message) }
+    }
+
+    private fun postSuccess(onCardRead: (NfcReadCardResult) -> Unit, result: NfcReadCardResult) {
+        mainHandler.post { onCardRead(result) }
+    }
 
     fun startReaderMode(
         activity: Activity,
@@ -35,105 +46,166 @@ class NfcCardReader(private val context: Context) {
     ) {
         val adapter = nfcAdapter
         if (adapter == null) {
-            onError("NFC is not supported on this device.")
+            postError(onError, "NFC is not supported on this device.")
             return
         }
         if (!adapter.isEnabled) {
-            onError("NFC is turned off. Please enable NFC in system settings.")
+            postError(onError, "NFC is turned off. Please enable NFC in system settings.")
             return
         }
 
-        val flags = NfcAdapter.FLAG_READER_NFC_A or 
-                    NfcAdapter.FLAG_READER_NFC_B or 
-                    NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+        val flags = NfcAdapter.FLAG_READER_NFC_A or
+            NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
+            NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS
 
         val options = Bundle().apply {
-            putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250)
+            putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 300)
         }
 
         adapter.enableReaderMode(activity, { tag ->
+            var isoDep: IsoDep? = null
             try {
-                val isoDep = IsoDep.get(tag)
+                isoDep = IsoDep.get(tag)
                 if (isoDep != null) {
                     isoDep.connect()
-                    isoDep.timeout = 2000
+                    isoDep.timeout = 5000
                     val result = parseEmvCard(isoDep)
-                    isoDep.close()
                     if (result != null) {
-                        activity.runOnUiThread { onCardRead(result) }
+                        postSuccess(onCardRead, result)
                     } else {
-                        activity.runOnUiThread { onError("Could not read public card details. Try holding card firmly to the back of phone.") }
+                        postError(
+                            onError,
+                            "Card detected, but contactless EMV records were locked or unread. Hold flat against the NFC antenna for 2 seconds."
+                        )
                     }
                 } else {
-                    activity.runOnUiThread { onError("Unsupported contactless card.") }
+                    postError(onError, "Unsupported contactless tag. Ensure it is an EMV chip card.")
                 }
             } catch (e: Exception) {
-                activity.runOnUiThread { onError("NFC read error: ${e.localizedMessage}") }
+                postError(onError, "Contactless read interrupted (${e.localizedMessage ?: "moved too fast"}). Keep card still and tap again.")
+            } finally {
+                try {
+                    isoDep?.close()
+                } catch (_: Exception) {
+                }
             }
         }, flags, options)
     }
 
     fun stopReaderMode(activity: Activity) {
-        nfcAdapter?.disableReaderMode(activity)
+        try {
+            nfcAdapter?.disableReaderMode(activity)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun transceiveRobust(isoDep: IsoDep, command: ByteArray): ByteArray? {
+        return try {
+            val resp = isoDep.transceive(command)
+            if (resp.size >= 2) {
+                val sw1 = resp[resp.size - 2].toInt() and 0xFF
+                val sw2 = resp[resp.size - 1].toInt() and 0xFF
+                when {
+                    // Case: 61 XX -> GET RESPONSE
+                    sw1 == 0x61 -> isoDep.transceive(EmvTlvParser.buildGetResponseApdu(sw2))
+                    // Case: 6C XX -> Wrong Le length, resend with exact XX
+                    sw1 == 0x6C && command.size >= 5 -> {
+                        val fixed = command.copyOf()
+                        fixed[fixed.size - 1] = sw2.toByte()
+                        isoDep.transceive(fixed)
+                    }
+                    else -> resp
+                }
+            } else resp
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun parseEmvCard(isoDep: IsoDep): NfcReadCardResult? {
-        // Standard AIDs to test: RuPay, Visa, Mastercard
-        val aids = listOf(
-            Pair(byteArrayOf(0x00.toByte(), 0xA4.toByte(), 0x04.toByte(), 0x00.toByte(), 0x07.toByte(), 0xA0.toByte(), 0x00.toByte(), 0x00.toByte(), 0x05.toByte(), 0x24.toByte(), 0x10.toByte(), 0x10.toByte(), 0x00.toByte()), CardNetwork.RUPAY),
-            Pair(byteArrayOf(0x00.toByte(), 0xA4.toByte(), 0x04.toByte(), 0x00.toByte(), 0x07.toByte(), 0xA0.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x03.toByte(), 0x10.toByte(), 0x10.toByte(), 0x00.toByte()), CardNetwork.VISA),
-            Pair(byteArrayOf(0x00.toByte(), 0xA4.toByte(), 0x04.toByte(), 0x00.toByte(), 0x07.toByte(), 0xA0.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x04.toByte(), 0x10.toByte(), 0x10.toByte(), 0x00.toByte()), CardNetwork.MASTERCARD)
-        )
+        // Step 1: Discover AIDs dynamically via PPSE (2PAY.SYS.DDF01)
+        val candidates = mutableListOf<Triple<ByteArray, CardNetwork, String>>()
+        val seenAids = HashSet<String>()
 
-        for ((aidCommand, network) in aids) {
-            val response = isoDep.transceive(aidCommand)
-            if (response.size >= 2 && response[response.size - 2] == 0x90.toByte()) {
-                // Read Record 1 of SFI 1, 2, or 3
-                for (sfi in 1..3) {
-                    val p2 = ((sfi shl 3) or 4).toByte()
-                    val readCommand = byteArrayOf(0x00.toByte(), 0xB2.toByte(), 0x01.toByte(), p2, 0x00.toByte())
-                    val recordResponse = isoDep.transceive(readCommand)
-                    if (recordResponse.size >= 2 && recordResponse[recordResponse.size - 2] == 0x90.toByte()) {
-                        val hex = bytesToHex(recordResponse)
-                        val matchResult = extractPanAndExpiryFromHex(hex, network)
-                        if (matchResult != null) return matchResult
-                    }
+        val ppseResp = transceiveRobust(isoDep, EmvTlvParser.buildSelectApdu(EmvTlvParser.PPSE_AID))
+        if (ppseResp != null && EmvTlvParser.isSuccessSw(ppseResp)) {
+            EmvTlvParser.parsePpseDirectory(ppseResp).forEach { entry ->
+                val hex = EmvTlvParser.bytesToHex(entry.aid)
+                if (seenAids.add(hex)) {
+                    val net = EmvTlvParser.inferNetworkFromAid(entry.aid, entry.label)
+                    candidates.add(Triple(entry.aid, net, entry.label.orEmpty()))
                 }
             }
         }
-        return null
-    }
 
-    private fun extractPanAndExpiryFromHex(hex: String, network: CardNetwork): NfcReadCardResult? {
-        // Tag 57 or Track 2 data separator 'D'
-        val dIdx = hex.indexOf('D')
-        if (dIdx >= 16) {
-            val panPart = hex.substring(maxOf(0, dIdx - 16), dIdx)
-            if (panPart.length >= 15 && panPart.all { it.isDigit() }) {
-                val expiryPart = hex.substring(dIdx + 1, minOf(hex.length, dIdx + 5))
-                val yr = expiryPart.take(2)
-                val mo = expiryPart.takeLast(2)
-                val last4 = panPart.takeLast(4)
-                val masked = "•••• •••• •••• $last4"
-                return NfcReadCardResult(
-                    lastFourDigits = last4,
-                    maskedPan = masked,
-                    expiryMonth = mo,
-                    expiryYear = "20$yr",
-                    network = network
-                )
+        // Append fallback regional AIDs (RuPay, Visa, Mastercard, Amex, Diners)
+        EmvTlvParser.FALLBACK_AIDS.forEach { (aid, net) ->
+            val hex = EmvTlvParser.bytesToHex(aid)
+            if (seenAids.add(hex)) {
+                candidates.add(Triple(aid, net, ""))
+            }
+        }
+
+        // Step 2: Select each candidate AID, issue GPO (with PDOL), and scan AFL + fallback SFIs
+        for ((aid, network, labelHint) in candidates) {
+            val selectResp = transceiveRobust(isoDep, EmvTlvParser.buildSelectApdu(aid))
+                ?: continue
+            if (!EmvTlvParser.isSuccessSw(selectResp)) continue
+
+            val collectedBlobs = mutableListOf<ByteArray>(selectResp)
+            val gpoResp = transceiveRobust(isoDep, EmvTlvParser.buildGpoApdu(selectResp))
+            val aflEntries = if (gpoResp != null && EmvTlvParser.isSuccessSw(gpoResp)) {
+                collectedBlobs.add(gpoResp)
+                EmvTlvParser.parseAflFromGpo(gpoResp)
+            } else {
+                emptyList()
+            }
+
+            // Read exact AFL records first
+            for (afl in aflEntries) {
+                for (rec in afl.firstRecord..afl.lastRecord) {
+                    val recResp = transceiveRobust(isoDep, EmvTlvParser.buildReadRecordApdu(afl.sfi, rec))
+                    if (recResp != null && EmvTlvParser.isSuccessSw(recResp)) {
+                        collectedBlobs.add(recResp)
+                        EmvTlvParser.extractCardDetails(collectedBlobs, network, labelHint)?.let {
+                            return it.toPublicResult()
+                        }
+                    }
+                }
+            }
+
+            // Fallback brute-read SFI 1..6, Records 1..5 if AFL was absent or obscured
+            for (sfi in 1..6) {
+                for (rec in 1..5) {
+                    val recResp = transceiveRobust(isoDep, EmvTlvParser.buildReadRecordApdu(sfi, rec))
+                    if (recResp != null && EmvTlvParser.isSuccessSw(recResp)) {
+                        collectedBlobs.add(recResp)
+                        EmvTlvParser.extractCardDetails(collectedBlobs, network, labelHint)?.let {
+                            return it.toPublicResult()
+                        }
+                    }
+                }
+            }
+
+            // Final pass across accumulated TLV blobs from this AID
+            EmvTlvParser.extractCardDetails(collectedBlobs, network, labelHint)?.let {
+                return it.toPublicResult()
             }
         }
         return null
     }
 
-    private fun bytesToHex(bytes: ByteArray): String {
-        val hexChars = CharArray(bytes.size * 2)
-        for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xFF
-            hexChars[i * 2] = "0123456789ABCDEF"[v ushr 4]
-            hexChars[i * 2 + 1] = "0123456789ABCDEF"[v and 0x0F]
-        }
-        return String(hexChars)
+    private fun EmvTlvParser.EmvExtractedCard.toPublicResult(): NfcReadCardResult {
+        return NfcReadCardResult(
+            pan = pan,
+            lastFourDigits = lastFourDigits,
+            maskedPan = maskedPan,
+            expiryMonth = expiryMonth,
+            expiryYear = expiryYear,
+            network = network,
+            cardholderName = cardholderName,
+            applicationLabel = applicationLabel
+        )
     }
 }

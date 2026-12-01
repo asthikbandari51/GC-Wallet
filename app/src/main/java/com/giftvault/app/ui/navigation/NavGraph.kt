@@ -1,6 +1,13 @@
 package com.giftvault.app.ui.navigation
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,7 +27,6 @@ import com.giftvault.app.ui.home.HomeScreen
 import com.giftvault.app.ui.receipts.ReceiptsScreen
 import com.giftvault.app.ui.reminders.RemindersScreen
 import com.giftvault.app.ui.rupay.RuPayRedeemScreen
-import com.giftvault.app.ui.rupay.TripMaximizerScreen
 import com.giftvault.app.ui.settings.SettingsScreen
 import com.giftvault.app.ui.transfer.AirGapTransferScreen
 import com.giftvault.app.ui.vault.VaultScreen
@@ -39,7 +45,6 @@ enum class Screen(val route: String) {
     BACKUP("backup?stegoUri={stegoUri}"),
     AR_XRAY("ar_xray"),
     AIR_GAP_TRANSFER("air_gap_transfer?tab={tab}"),
-    TRIP_MAXIMIZER("trip_maximizer"),
     SETTINGS("settings");
 
     companion object {
@@ -52,6 +57,13 @@ enum class Screen(val route: String) {
     }
 }
 
+private val BOTTOM_TAB_ROUTES = setOf(
+    Screen.HOME.route,
+    Screen.VAULT.route,
+    Screen.MANAGE_BANK_CARDS.route,
+    Screen.SETTINGS.route
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Modifier) {
@@ -59,10 +71,58 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
         navController = navController,
         startDestination = Screen.HOME.route,
         modifier = modifier,
-        enterTransition = { androidx.compose.animation.EnterTransition.None },
-        exitTransition = { androidx.compose.animation.ExitTransition.None },
-        popEnterTransition = { androidx.compose.animation.EnterTransition.None },
-        popExitTransition = { androidx.compose.animation.ExitTransition.None }
+        enterTransition = {
+            val isTabSwitch = initialState.destination.route in BOTTOM_TAB_ROUTES &&
+                targetState.destination.route in BOTTOM_TAB_ROUTES
+            if (isTabSwitch) {
+                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+            } else {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(260))
+            }
+        },
+        exitTransition = {
+            val isTabSwitch = initialState.destination.route in BOTTOM_TAB_ROUTES &&
+                targetState.destination.route in BOTTOM_TAB_ROUTES
+            if (isTabSwitch) {
+                fadeOut(animationSpec = tween(160)) +
+                    scaleOut(targetScale = 0.98f, animationSpec = tween(160))
+            } else {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    targetOffset = { fullOffset -> (fullOffset * 0.25f).toInt() }
+                ) + fadeOut(animationSpec = tween(220), targetAlpha = 0.8f)
+            }
+        },
+        popEnterTransition = {
+            val isTabSwitch = initialState.destination.route in BOTTOM_TAB_ROUTES &&
+                targetState.destination.route in BOTTOM_TAB_ROUTES
+            if (isTabSwitch) {
+                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            } else {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(280, easing = FastOutSlowInEasing),
+                    initialOffset = { fullOffset -> (fullOffset * 0.25f).toInt() }
+                ) + fadeIn(animationSpec = tween(240))
+            }
+        },
+        popExitTransition = {
+            val isTabSwitch = initialState.destination.route in BOTTOM_TAB_ROUTES &&
+                targetState.destination.route in BOTTOM_TAB_ROUTES
+            if (isTabSwitch) {
+                fadeOut(animationSpec = tween(160))
+            } else {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(220))
+            }
+        }
     ) {
         composable(Screen.HOME.route) {
             HomeScreen(
@@ -85,8 +145,8 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 onNavigateToRuPayRedeem = {
                     navController.navigate(Screen.RUPAY_REDEEM.route)
                 },
-                onNavigateToTripMaximizer = {
-                    navController.navigate(Screen.TRIP_MAXIMIZER.route)
+                onNavigateToArXRay = {
+                    navController.navigate(Screen.AR_XRAY.route)
                 },
                 onNavigateToAirGap = {
                     navController.navigate(Screen.airGapRoute(0))
@@ -211,14 +271,6 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 initialTabIndex = tabIdx
             )
         }
-        composable(Screen.TRIP_MAXIMIZER.route) {
-            TripMaximizerScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToCardDetails = { cardId ->
-                    navController.navigate(Screen.cardDetailsRoute(cardId))
-                }
-            )
-        }
         composable(Screen.SETTINGS.route) {
             SettingsScreen(
                 onNavigateToBackup = { navController.navigate(Screen.backupRoute()) },
@@ -228,7 +280,6 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 onNavigateToClaims = { navController.navigate(Screen.TRUZTEE_CLAIMS.route) },
                 onNavigateToArXRay = { navController.navigate(Screen.AR_XRAY.route) },
                 onNavigateToAirGap = { navController.navigate(Screen.airGapRoute(0)) },
-                onNavigateToTripMaximizer = { navController.navigate(Screen.TRIP_MAXIMIZER.route) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

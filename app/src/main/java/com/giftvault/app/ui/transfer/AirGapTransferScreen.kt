@@ -1,16 +1,36 @@
 package com.giftvault.app.ui.transfer
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,12 +45,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -69,10 +96,10 @@ import java.util.UUID
 import javax.inject.Inject
 
 enum class AirGapTab(val label: String) {
-    FOUNTAIN_TX("QR Stream TX"),
-    FOUNTAIN_RX("QR Scan RX"),
-    CHIRP_RX("Audio Chirp RX"),
-    SHAMIR_RX("3-of-5 Shards")
+    FOUNTAIN_TX("Send QR"),
+    FOUNTAIN_RX("Scan QR"),
+    CHIRP_RX("Sound"),
+    SHAMIR_RX("Key Shards")
 }
 
 data class AirGapUiState(
@@ -329,15 +356,23 @@ fun AirGapTransferScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        "Air-Gapped Transfers",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = tokens.textPrimary
-                    )
+                    Column {
+                        Text(
+                            "Air-Gapped Hub",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            "Zero Wi-Fi • Zero Bluetooth • Optical & Acoustic",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                    }
                 },
                 navigationIcon = {
                     LiquidGlassIconButton(
@@ -358,89 +393,128 @@ fun AirGapTransferScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Segmented Liquid Glass Tab Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AirGapTab.entries.forEach { tab ->
-                    val selected = uiState.selectedTab == tab
-                    LiquidGlassChip(
-                        selected = selected,
-                        onClick = { viewModel.selectTab(tab) },
-                        label = tab.label,
+            // Sliding iOS / ColorOS Segmented Capsule Switcher
+            AirGapSegmentedBar(
+                selectedTab = uiState.selectedTab,
+                onSelect = { viewModel.selectTab(it) },
+                tokens = tokens
+            )
+
+            AnimatedVisibility(visible = uiState.statusMessage != null) {
+                uiState.statusMessage?.let { msg ->
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        surfaceBrush = Brush.horizontalGradient(listOf(Color(0x2810B981), Color(0x1834D399))),
+                        borderBrush = Brush.linearGradient(listOf(Color(0x8810B981), Color(0x4434D399))),
+                        borderWidth = 1.dp,
                         tokens = tokens,
-                        modifier = Modifier.weight(1f)
-                    )
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                            Text(msg, color = Color(0xFF10B981), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
                 }
             }
 
-            uiState.statusMessage?.let { msg ->
-                Surface(shape = RoundedCornerShape(14.dp), color = Color(0x2210B981), modifier = Modifier.fillMaxWidth()) {
-                    Text(msg, color = Color(0xFF10B981), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+            AnimatedVisibility(visible = uiState.error != null) {
+                uiState.error?.let { err ->
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        surfaceBrush = Brush.horizontalGradient(listOf(Color(0x28EF4444), Color(0x18F87171))),
+                        borderBrush = Brush.linearGradient(listOf(Color(0x88EF4444), Color(0x44F87171))),
+                        borderWidth = 1.dp,
+                        tokens = tokens,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                            Text(err, color = Color(0xFFEF4444), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
+                    }
                 }
             }
-            uiState.error?.let { err ->
-                Surface(shape = RoundedCornerShape(14.dp), color = Color(0x22EF4444), modifier = Modifier.fillMaxWidth()) {
-                    Text(err, color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
-                }
-            }
 
-            when (uiState.selectedTab) {
-                AirGapTab.FOUNTAIN_TX -> {
-                    FountainTxPanel(
-                        header = uiState.fountainHeader,
-                        isProcessing = uiState.isProcessing,
-                        onStartStream = { viewModel.prepareFountainStream(it) },
-                        onStopStream = { viewModel.stopFountainStream() },
-                        tokens = tokens
-                    )
-                }
+            AnimatedContent(
+                targetState = uiState.selectedTab,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    (slideInHorizontally(animationSpec = tween(260)) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(tween(220)))
+                        .togetherWith(
+                            slideOutHorizontally(animationSpec = tween(220)) { w -> if (forward) -w / 4 else w / 4 } + fadeOut(tween(180))
+                        )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                label = "airgap_tab_content"
+            ) { currentTab ->
+                when (currentTab) {
+                    AirGapTab.FOUNTAIN_TX -> {
+                        FountainTxPanel(
+                            header = uiState.fountainHeader,
+                            isProcessing = uiState.isProcessing,
+                            onStartStream = { viewModel.prepareFountainStream(it) },
+                            onStopStream = { viewModel.stopFountainStream() },
+                            tokens = tokens
+                        )
+                    }
 
-                AirGapTab.FOUNTAIN_RX -> {
-                    FountainRxPanel(
-                        hasCamPerm = hasCamPerm,
-                        onRequestCam = { camLauncher.launch(Manifest.permission.CAMERA) },
-                        progress = uiState.fountainProgress,
-                        recoveredReady = uiState.recoveredEncryptedBytes != null,
-                        onFrameQr = { viewModel.ingestFountainQr(it) },
-                        onRestoreWithPassword = { viewModel.restoreRecoveredFountainBytes(it) },
-                        onReset = { viewModel.resetFountainDecoder() },
-                        tokens = tokens
-                    )
-                }
+                    AirGapTab.FOUNTAIN_RX -> {
+                        FountainRxPanel(
+                            hasCamPerm = hasCamPerm,
+                            onRequestCam = { camLauncher.launch(Manifest.permission.CAMERA) },
+                            progress = uiState.fountainProgress,
+                            recoveredReady = uiState.recoveredEncryptedBytes != null,
+                            onFrameQr = { viewModel.ingestFountainQr(it) },
+                            onRestoreWithPassword = { viewModel.restoreRecoveredFountainBytes(it) },
+                            onReset = { viewModel.resetFountainDecoder() },
+                            tokens = tokens
+                        )
+                    }
 
-                AirGapTab.CHIRP_RX -> {
-                    ChirpRxPanel(
-                        hasMicPerm = hasMicPerm,
-                        isListening = uiState.isListeningChirp,
-                        decodedVoucher = uiState.decodedChirpVoucher,
-                        onStartListen = { ultrasonic ->
-                            if (!hasMicPerm) {
-                                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            } else {
-                                viewModel.startListeningChirp(ultrasonic)
-                            }
-                        },
-                        onSaveVoucher = { viewModel.saveChirpVoucherToVault(it) },
-                        tokens = tokens
-                    )
-                }
+                    AirGapTab.CHIRP_RX -> {
+                        ChirpRxPanel(
+                            hasMicPerm = hasMicPerm,
+                            isListening = uiState.isListeningChirp,
+                            decodedVoucher = uiState.decodedChirpVoucher,
+                            onStartListen = { ultrasonic ->
+                                if (!hasMicPerm) {
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    viewModel.startListeningChirp(ultrasonic)
+                                }
+                            },
+                            onSaveVoucher = { viewModel.saveChirpVoucherToVault(it) },
+                            tokens = tokens
+                        )
+                    }
 
-                AirGapTab.SHAMIR_RX -> {
-                    ShamirRecoveryPanel(
-                        hasCamPerm = hasCamPerm,
-                        onRequestCam = { camLauncher.launch(Manifest.permission.CAMERA) },
-                        collectedShards = uiState.collectedShards,
-                        reconstructedReady = uiState.reconstructedMasterKey != null,
-                        onShardQr = { viewModel.ingestShamirShardQr(it) },
-                        onPickBackupFile = { shamirFileLauncher.launch(arrayOf("*/*")) },
-                        onReset = { viewModel.resetShamir() },
-                        tokens = tokens
-                    )
+                    AirGapTab.SHAMIR_RX -> {
+                        ShamirRecoveryPanel(
+                            hasCamPerm = hasCamPerm,
+                            onRequestCam = { camLauncher.launch(Manifest.permission.CAMERA) },
+                            collectedShards = uiState.collectedShards,
+                            reconstructedReady = uiState.reconstructedMasterKey != null,
+                            onShardQr = { viewModel.ingestShamirShardQr(it) },
+                            onPickBackupFile = { shamirFileLauncher.launch(arrayOf("*/*")) },
+                            onReset = { viewModel.resetShamir() },
+                            tokens = tokens
+                        )
+                    }
                 }
             }
         }
@@ -457,6 +531,95 @@ fun AirGapTransferScreen(
 }
 
 @Composable
+private fun AirGapSegmentedBar(
+    selectedTab: AirGapTab,
+    onSelect: (AirGapTab) -> Unit,
+    tokens: LiquidGlassTokens
+) {
+    val tabs = AirGapTab.entries
+    val selectedIdx = tabs.indexOf(selectedTab).coerceAtLeast(0)
+
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        surfaceBrush = tokens.surfaceGradient,
+        borderBrush = tokens.borderGradient,
+        borderWidth = 1.dp,
+        tokens = tokens,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            val slotW = maxWidth / tabs.size
+            val offsetX by animateDpAsState(
+                targetValue = slotW * selectedIdx,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "airgap_capsule_offset"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = offsetX)
+                    .width(slotW)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                tokens.primaryAccent.copy(alpha = 0.25f),
+                                tokens.primaryAccent.copy(alpha = 0.14f)
+                            )
+                        )
+                    )
+                    .border(1.dp, tokens.activeBorderGradient, RoundedCornerShape(18.dp))
+            )
+
+            Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { tab ->
+                    val isSel = tab == selectedTab
+                    val tint by animateColorAsState(
+                        targetValue = if (isSel) tokens.primaryAccent else tokens.textSecondary,
+                        animationSpec = tween(180),
+                        label = "airgap_tab_tint"
+                    )
+                    val icon = when (tab) {
+                        AirGapTab.FOUNTAIN_TX -> Icons.Rounded.QrCode2
+                        AirGapTab.FOUNTAIN_RX -> Icons.Rounded.QrCodeScanner
+                        AirGapTab.CHIRP_RX -> Icons.Rounded.GraphicEq
+                        AirGapTab.SHAMIR_RX -> Icons.Rounded.Key
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelect(tab) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+                        Text(
+                            text = tab.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun FountainTxPanel(
     header: FountainCodeEngine.EncodedStreamHeader?,
     isProcessing: Boolean,
@@ -464,10 +627,30 @@ private fun FountainTxPanel(
     onStopStream: () -> Unit,
     tokens: LiquidGlassTokens
 ) {
+    val context = LocalContext.current
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var fps by remember { mutableStateOf(7f) }
+    var boostBrightness by remember { mutableStateOf(true) }
     var seed by remember { mutableStateOf(0) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Boost screen brightness during optical streaming and restore on exit
+    DisposableEffect(header != null && boostBrightness) {
+        val window = (context as? Activity)?.window
+        val lp = window?.attributes
+        val prevBrightness = lp?.screenBrightness ?: -1f
+        if (header != null && boostBrightness && lp != null) {
+            lp.screenBrightness = 1.0f
+            window.attributes = lp
+        }
+        onDispose {
+            if (window != null && lp != null) {
+                lp.screenBrightness = prevBrightness
+                window.attributes = lp
+            }
+        }
+    }
 
     LaunchedEffect(header, fps) {
         if (header != null) {
@@ -475,7 +658,7 @@ private fun FountainTxPanel(
             while (true) {
                 val qrStr = FountainCodeEngine.generateDropletQr(header, seed)
                 val old = qrBitmap
-                qrBitmap = ShamirSecretSharing.renderQrBitmap(qrStr, 540)
+                qrBitmap = ShamirSecretSharing.renderQrBitmap(qrStr, 580)
                 old?.recycle()
                 seed++
                 delay((1000f / fps).toLong().coerceAtLeast(80L))
@@ -499,28 +682,53 @@ private fun FountainTxPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (header == null) {
-            LiquidGlassCard(shape = RoundedCornerShape(22.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Animated QR Fountain Stream (TX)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = tokens.textPrimary)
+            LiquidGlassCard(shape = RoundedCornerShape(24.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(tokens.primaryAccent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(24.dp))
+                        }
+                        Column {
+                            Text("Optical Wallet Transfer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = tokens.textPrimary)
+                            Text("Luby Transform Fountain Stream", style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary)
+                        }
+                    }
+
                     Text(
-                        "Turns this screen into an animated stream of rateless Luby Transform (LT) QR packets. Point a second phone running GiftVault Pro at this screen to clone your encrypted wallet with zero radios.",
+                        "Broadcast your entire AES-256 encrypted vault as animated QR droplets. The receiving phone reconstructs 100% of cards even if frames drop.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
+
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Stream Encryption Password") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Stream Transfer Password") },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle password"
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
                     LiquidGlassButton(
                         onClick = { onStartStream(password) },
-                        text = if (isProcessing) "Encrypting Stream..." else "Start Fountain QR Stream",
-                        icon = Icons.Rounded.QrCode2,
+                        text = if (isProcessing) "Encrypting Vault..." else "Generate Optical Stream",
+                        icon = Icons.Rounded.PlayArrow,
                         style = GlassButtonStyle.PRIMARY,
                         enabled = !isProcessing && password.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
@@ -529,38 +737,82 @@ private fun FountainTxPanel(
                 }
             }
         } else {
-            LiquidGlassCard(shape = RoundedCornerShape(24.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(shape = RoundedCornerShape(26.dp), borderBrush = tokens.activeBorderGradient, tokens = tokens, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Streaming Droplet #$seed • ${header.totalBlocks} Source Blocks",
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.primaryAccent
-                    )
-                    Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(shape = RoundedCornerShape(999.dp), color = Color(0x2210B981)) {
+                            Text(
+                                text = "● LIVE STREAM • Droplet #$seed",
+                                color = Color(0xFF10B981),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "${header.totalBlocks} Blocks",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textSecondary
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White,
+                        shadowElevation = 6.dp
+                    ) {
                         qrBitmap?.let { bmp ->
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Fountain QR Packet",
                                 modifier = Modifier
-                                    .size(280.dp)
-                                    .padding(12.dp)
+                                    .size(276.dp)
+                                    .padding(14.dp)
                             )
                         }
                     }
-                    Text("Speed: ${fps.toInt()} FPS", fontSize = 12.sp, color = tokens.textSecondary)
-                    Slider(
-                        value = fps,
-                        onValueChange = { fps = it },
-                        valueRange = 3f..12f,
-                        steps = 8
-                    )
+
+                    // Clean 3-preset Speed Selector Pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(4f to "Calm 4fps", 7f to "Balanced 7fps", 10f to "Turbo 10fps").forEach { (preset, label) ->
+                            LiquidGlassChip(
+                                selected = fps == preset,
+                                onClick = { fps = preset },
+                                label = label,
+                                tokens = tokens,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.BrightnessHigh, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(16.dp))
+                            Text("Auto Max Brightness", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                        }
+                        Switch(checked = boostBrightness, onCheckedChange = { boostBrightness = it })
+                    }
+
                     LiquidGlassButton(
                         onClick = onStopStream,
-                        text = "Stop Streaming",
+                        text = "Stop Optical Stream",
+                        icon = Icons.Rounded.Stop,
                         style = GlassButtonStyle.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
                         tokens = tokens
@@ -590,22 +842,26 @@ private fun FountainRxPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (recoveredReady) {
-            LiquidGlassCard(shape = RoundedCornerShape(22.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(shape = RoundedCornerShape(24.dp), borderBrush = tokens.activeBorderGradient, tokens = tokens, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Wallet Reconstructed!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFF10B981))
-                    Text("Enter the stream encryption password used on the sending phone:", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(28.dp))
+                        Text("100% Vault Reconstructed!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFF10B981))
+                    }
+                    Text("Enter the stream transfer password used on the sending device:", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Backup Password") },
+                        label = { Text("Transfer Password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     LiquidGlassButton(
                         onClick = { onRestoreWithPassword(password) },
-                        text = "Decrypt & Restore Wallet",
+                        text = "Decrypt & Merge Wallet",
+                        icon = Icons.Rounded.LockOpen,
                         style = GlassButtonStyle.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
                         tokens = tokens
@@ -613,48 +869,64 @@ private fun FountainRxPanel(
                 }
             }
         } else if (!hasCamPerm) {
-            LiquidGlassButton(
-                onClick = onRequestCam,
-                text = "Grant Camera Permission to Scan QR Stream",
-                style = GlassButtonStyle.PRIMARY,
-                modifier = Modifier.fillMaxWidth(),
-                tokens = tokens
-            )
+            LiquidGlassCard(shape = RoundedCornerShape(24.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(44.dp))
+                    Text("Camera Needed for Optical Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                    Text("Point camera at a device playing a GiftVault Fountain QR stream or Burner QR.", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary, textAlign = TextAlign.Center)
+                    LiquidGlassButton(
+                        onClick = onRequestCam,
+                        text = "Allow Camera Access",
+                        icon = Icons.Rounded.PhotoCamera,
+                        style = GlassButtonStyle.PRIMARY,
+                        modifier = Modifier.fillMaxWidth(),
+                        tokens = tokens
+                    )
+                }
+            }
         } else {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(26.dp))
             ) {
                 CameraXAnalyzerPreview(
                     modifier = Modifier.fillMaxSize(),
                     onAnalyzeFrame = { imageProxy ->
                         try {
-                            val text = decodeQrFromImageProxy(imageProxy, reader)
-                            if (text != null) {
-                                onFrameQr(text)
-                            }
+                            decodeQrFromImageProxy(imageProxy, reader)?.let { onFrameQr(it) }
                         } finally {
                             imageProxy.close()
                         }
                     }
                 )
+                ScannerCornerBrackets(modifier = Modifier.fillMaxSize())
             }
-            LiquidGlassCard(shape = RoundedCornerShape(18.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+
+            LiquidGlassCard(shape = RoundedCornerShape(20.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val frac = progress?.fraction ?: 0f
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (progress != null) "Blocks: ${progress.recoveredBlocks} / ${progress.totalBlocks} (${(frac * 100).toInt()}%)" else "Aim camera at Fountain QR stream...",
+                            text = if (progress != null) "Blocks: ${progress.recoveredBlocks} / ${progress.totalBlocks} (${(frac * 100).toInt()}%)" else "Aim at Fountain QR or Burner Pass...",
                             fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary
+                            color = tokens.textPrimary,
+                            fontSize = 13.sp
                         )
                         if (progress != null) {
-                            Text("Reset", color = tokens.primaryAccent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onReset() })
+                            Text("Reset", color = tokens.primaryAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { onReset() })
                         }
                     }
-                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape))
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape),
+                        color = tokens.primaryAccent,
+                        trackColor = tokens.surfaceSubtle
+                    )
                 }
             }
         }
@@ -671,27 +943,76 @@ private fun ChirpRxPanel(
     tokens: LiquidGlassTokens
 ) {
     var ultrasonic by remember { mutableStateOf(true) }
+    val pulseTransition = rememberInfiniteTransition(label = "acoustic_radar")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(animation = tween(1100, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        label = "pulse_scale"
+    )
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LiquidGlassCard(shape = RoundedCornerShape(22.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Acoustic Chirp Receiver (Mic)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = tokens.textPrimary)
-                Text(
-                    "Listen for an incoming 2-second FSK audio chirp played from a nearby friend's GiftVault Share Sheet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Near-Ultrasonic Band (~18 kHz)", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
-                    Switch(checked = ultrasonic, onCheckedChange = { ultrasonic = it })
+        LiquidGlassCard(shape = RoundedCornerShape(24.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(modifier = Modifier.size(90.dp), contentAlignment = Alignment.Center) {
+                    if (isListening) {
+                        Box(
+                            modifier = Modifier
+                                .size(82.dp)
+                                .scale(pulseScale)
+                                .clip(CircleShape)
+                                .background(tokens.primaryAccent.copy(alpha = 0.16f))
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(tokens.primaryAccent.copy(alpha = if (isListening) 0.28f else 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(28.dp))
+                    }
                 }
+
+                Text("Acoustic Sound Beam", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = tokens.textPrimary)
+                Text(
+                    "Decode a 2-second encrypted audio chirp beamed over speaker/mic from a nearby phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    textAlign = TextAlign.Center
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassChip(
+                        selected = ultrasonic,
+                        onClick = { ultrasonic = true },
+                        label = "Near-Ultrasonic (18kHz)",
+                        tokens = tokens,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidGlassChip(
+                        selected = !ultrasonic,
+                        onClick = { ultrasonic = false },
+                        label = "Audible Band",
+                        tokens = tokens,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 LiquidGlassButton(
                     onClick = { onStartListen(ultrasonic) },
-                    text = if (isListening) "Listening on Mic (15s)..." else if (hasMicPerm) "Listen for Voucher Chirp" else "Grant Mic & Listen",
-                    icon = Icons.Rounded.GraphicEq,
+                    text = if (isListening) "Listening on Mic (15s)..." else if (hasMicPerm) "Listen for Sound Beam" else "Grant Mic & Listen",
+                    icon = Icons.Rounded.Mic,
                     style = GlassButtonStyle.PRIMARY,
                     enabled = !isListening,
                     modifier = Modifier.fillMaxWidth(),
@@ -743,7 +1064,7 @@ private fun ShamirRecoveryPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(26.dp))
             ) {
                 CameraXAnalyzerPreview(
                     modifier = Modifier.fillMaxSize(),
@@ -755,44 +1076,54 @@ private fun ShamirRecoveryPanel(
                         }
                     }
                 )
+                ScannerCornerBrackets(modifier = Modifier.fillMaxSize())
             }
         } else if (!reconstructedReady) {
-            LiquidGlassButton(
-                onClick = onRequestCam,
-                text = "Grant Camera Access to Scan Paper Shards",
-                style = GlassButtonStyle.PRIMARY,
-                modifier = Modifier.fillMaxWidth(),
-                tokens = tokens
-            )
+            LiquidGlassCard(shape = RoundedCornerShape(24.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(40.dp))
+                    Text("3-of-5 Shamir Paper Key Recovery", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                    LiquidGlassButton(
+                        onClick = onRequestCam,
+                        text = "Allow Camera to Scan Key Shards",
+                        icon = Icons.Rounded.PhotoCamera,
+                        style = GlassButtonStyle.PRIMARY,
+                        modifier = Modifier.fillMaxWidth(),
+                        tokens = tokens
+                    )
+                }
+            }
         }
 
-        LiquidGlassCard(shape = RoundedCornerShape(20.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+        LiquidGlassCard(shape = RoundedCornerShape(22.dp), tokens = tokens, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Collected Shards (${collectedShards.size} / 3 needed)",
+                        text = "Key Shards Scanned (${collectedShards.size} / 3 required)",
                         fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        fontSize = 13.sp
                     )
                     if (collectedShards.isNotEmpty()) {
-                        Text("Clear", color = tokens.primaryAccent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onReset() })
+                        Text("Clear", color = tokens.primaryAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { onReset() })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..5).forEach { idx ->
                         val hasIdx = collectedShards.any { it.index == idx }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (hasIdx) Color(0xFF10B981) else tokens.surfaceSubtle,
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (hasIdx) Color(0xFF10B981) else tokens.surfaceSubtle),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (hasIdx) "#$idx ✓" else "#$idx",
                                 color = if (hasIdx) Color.White else tokens.textSecondary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -800,7 +1131,7 @@ private fun ShamirRecoveryPanel(
                 if (reconstructedReady) {
                     LiquidGlassButton(
                         onClick = onPickBackupFile,
-                        text = "Select Paired .giftvault File to Unlock",
+                        text = "Select Paired .giftvault Backup File",
                         icon = Icons.Rounded.FolderOpen,
                         style = GlassButtonStyle.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -811,3 +1142,27 @@ private fun ShamirRecoveryPanel(
         }
     }
 }
+
+@Composable
+private fun ScannerCornerBrackets(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val len = size.minDimension * 0.12f
+        val boxW = size.width * 0.72f
+        val boxH = size.height * 0.62f
+        val left = (size.width - boxW) / 2f
+        val top = (size.height - boxH) / 2f
+        val right = left + boxW
+        val bottom = top + boxH
+        val stroke = Stroke(width = 7f)
+        val color = Color(0xFF38BDF8)
+
+        val corners = Path().apply {
+            moveTo(left, top + len); lineTo(left, top); lineTo(left + len, top)
+            moveTo(right - len, top); lineTo(right, top); lineTo(right, top + len)
+            moveTo(left, bottom - len); lineTo(left, bottom); lineTo(left + len, bottom)
+            moveTo(right - len, bottom); lineTo(right, bottom); lineTo(right, bottom - len)
+        }
+        drawPath(path = corners, color = color, style = stroke)
+    }
+}
+

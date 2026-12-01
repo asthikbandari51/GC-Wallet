@@ -26,5 +26,7 @@ data class BankCardEntity(
     @ColumnInfo(name = "current_quarter_spend") val currentQuarterSpend: Double = 0.0,
     @ColumnInfo(name = "custom_finish", defaultValue = "DEFAULT") val customFinish: String = "DEFAULT",
     @ColumnInfo(name = "badge_tag") val badgeTag: String? = null,
-    @ColumnInfo(name = "is_decoy", defaultValue = "0") val isDecoy: Boolean = false
+    @ColumnInfo(name = "is_decoy", defaultValue = "0") val isDecoy: Boolean = false,
+    @ColumnInfo(name = "statement_day_of_month") val statementDayOfMonth: Int? = null,
+    @ColumnInfo(name = "due_day_of_month") val dueDayOfMonth: Int? = null
 )

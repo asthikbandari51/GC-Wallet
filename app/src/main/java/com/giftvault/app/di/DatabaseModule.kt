@@ -23,7 +23,10 @@ object DatabaseModule {
             GiftVaultDatabase::class.java,
             "gift_vault_database"
         )
-            .addMigrations(GiftVaultDatabase.MIGRATION_5_6)
+            .addMigrations(
+                GiftVaultDatabase.MIGRATION_5_6,
+                GiftVaultDatabase.MIGRATION_6_7
+            )
             .fallbackToDestructiveMigration()
             .build()
     }

@@ -44,13 +44,14 @@ fun HomeScreen(
     onNavigateToVault: () -> Unit,
     onNavigateToManageCards: () -> Unit = {},
     onNavigateToRuPayRedeem: () -> Unit = {},
-    onNavigateToTripMaximizer: () -> Unit = {},
+    onNavigateToArXRay: () -> Unit = {},
     onNavigateToAirGap: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     tokens: LiquidGlassTokens = currentGlassTokens()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showRupayPerksModal by remember { mutableStateOf(false) }
+    var showSpotlightSearch by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onResume()
@@ -132,8 +133,17 @@ fun HomeScreen(
                             }
                         }
 
-                        // Counter Shield + Privacy Masking Toggle Actions
+                        // Spotlight Search + Counter Shield + Privacy Masking Toggle Actions
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LiquidGlassIconButton(
+                                onClick = { showSpotlightSearch = true },
+                                icon = Icons.Rounded.Search,
+                                contentDescription = "Spotlight Search",
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                                tint = tokens.primaryAccent,
+                                tokens = tokens
+                            )
                             LiquidGlassIconButton(
                                 onClick = { viewModel.toggleCounterShield() },
                                 icon = if (uiState.isCounterShieldActive) Icons.Rounded.GppGood else Icons.Rounded.Shield,
@@ -942,16 +952,54 @@ fun HomeScreen(
                     }
                 }
 
-                // 12. Sovereign Utilities Row (Trip Maximizer & Air-Gapped Transfer Hub)
+                // 1d. Credit Card Payment Due Soon Alert Pill
+                if (uiState.upcomingDueCards.isNotEmpty()) {
+                    item {
+                        val (dueCard, days) = uiState.upcomingDueCards.first()
+                        val dueLabel = if (days == 0) "due TODAY!" else "due in $days day${if (days == 1) "" else "s"}"
+                        LiquidGlassCard(
+                            onClick = onNavigateToManageCards,
+                            shape = RoundedCornerShape(16.dp),
+                            borderBrush = Brush.linearGradient(listOf(Color(0x99F59E0B), Color(0x55EF4444))),
+                            borderWidth = 1.dp,
+                            tokens = tokens,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.EventAvailable, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${dueCard.cardNickname} bill $dueLabel",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "${dueCard.bankName} ••${dueCard.lastFourDigits} • Due Day ${dueCard.dueDayOfMonth}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.textTertiary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                // 12. Sovereign Utilities Row (AR Card X-Ray & Air-Gapped Transfer Hub)
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         LiquidGlassButton(
-                            onClick = onNavigateToTripMaximizer,
-                            text = "Trip Solver",
-                            icon = Icons.Rounded.FlightTakeoff,
+                            onClick = onNavigateToArXRay,
+                            text = "AR X-Ray",
+                            icon = Icons.Rounded.ViewInAr,
                             style = GlassButtonStyle.SECONDARY,
                             height = 46.dp,
                             fontSize = 12.sp,
@@ -972,6 +1020,32 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showSpotlightSearch) {
+        HomeSpotlightSearchSheet(
+            giftCards = uiState.allSearchableCards,
+            bankCards = uiState.bankCards,
+            isPrivacyMode = uiState.isPrivacyMode,
+            onSelectGiftCard = { id ->
+                showSpotlightSearch = false
+                onNavigateToCardDetails(id)
+            },
+            onSelectBankCard = {
+                showSpotlightSearch = false
+                onNavigateToManageCards()
+            },
+            onOpenArXRay = {
+                showSpotlightSearch = false
+                onNavigateToArXRay()
+            },
+            onOpenAirGap = {
+                showSpotlightSearch = false
+                onNavigateToAirGap()
+            },
+            onDismiss = { showSpotlightSearch = false },
+            tokens = tokens
+        )
     }
 
     if (showRupayPerksModal) {
@@ -1037,6 +1111,150 @@ private fun GlassInsightCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textTertiary
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeSpotlightSearchSheet(
+    giftCards: List<com.giftvault.app.domain.model.GiftCard>,
+    bankCards: List<BankCard>,
+    isPrivacyMode: Boolean,
+    onSelectGiftCard: (String) -> Unit,
+    onSelectBankCard: () -> Unit,
+    onOpenArXRay: () -> Unit,
+    onOpenAirGap: () -> Unit,
+    onDismiss: () -> Unit,
+    tokens: LiquidGlassTokens
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+
+    val matchedGift = remember(giftCards, q) {
+        if (q.isBlank()) giftCards.take(5)
+        else giftCards.filter {
+            it.merchantName.lowercase().contains(q) ||
+                it.cardNumber.lowercase().contains(q) ||
+                it.category.displayName.lowercase().contains(q) ||
+                (it.notes?.lowercase()?.contains(q) == true)
+        }.take(8)
+    }
+
+    val matchedBank = remember(bankCards, q) {
+        if (q.isBlank()) bankCards.take(4)
+        else bankCards.filter {
+            it.cardNickname.lowercase().contains(q) ||
+                it.bankName.lowercase().contains(q) ||
+                it.network.displayName.lowercase().contains(q) ||
+                it.lastFourDigits.contains(q)
+        }.take(6)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.Transparent,
+        dragHandle = null
+    ) {
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            elevation = 16.dp,
+            borderBrush = tokens.activeBorderGradient,
+            tokens = tokens,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 380.dp, max = 640.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Spotlight Search", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = tokens.textPrimary)
+                    LiquidGlassIconButton(onClick = onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close", size = 34.dp, iconSize = 18.dp, tokens = tokens)
+                }
+
+                LiquidGlassSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Search vouchers, bank cards, brands...",
+                    tokens = tokens
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (matchedGift.isNotEmpty()) {
+                        item {
+                            Text("GIFT VOUCHERS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = tokens.primaryAccent)
+                        }
+                        items(matchedGift, key = { "gc_${it.id}" }) { card ->
+                            LiquidGlassCard(
+                                onClick = { onSelectGiftCard(card.id) },
+                                shape = RoundedCornerShape(16.dp),
+                                tokens = tokens,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(card.merchantName, fontWeight = FontWeight.Bold, color = tokens.textPrimary, fontSize = 14.sp)
+                                        Text("${card.category.displayName} • ••${card.cardNumber.takeLast(4)}", color = tokens.textSecondary, fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        text = if (isPrivacyMode) "₹••••" else "₹${card.balance.toInt()}",
+                                        fontWeight = FontWeight.Black,
+                                        color = tokens.primaryAccent,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (matchedBank.isNotEmpty()) {
+                        item {
+                            Text("BANK CARDS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = tokens.primaryAccent, modifier = Modifier.padding(top = 6.dp))
+                        }
+                        items(matchedBank, key = { "bc_${it.id}" }) { card ->
+                            LiquidGlassCard(
+                                onClick = onSelectBankCard,
+                                shape = RoundedCornerShape(16.dp),
+                                tokens = tokens,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(card.cardNickname, fontWeight = FontWeight.Bold, color = tokens.textPrimary, fontSize = 14.sp)
+                                        Text("${card.bankName} • ${card.network.displayName} ••${card.lastFourDigits}", color = tokens.textSecondary, fontSize = 11.sp)
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.textTertiary)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text("QUICK TOOLS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = tokens.textTertiary, modifier = Modifier.padding(top = 6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                            LiquidGlassChip(selected = false, onClick = onOpenArXRay, label = "AR Card X-Ray", tokens = tokens)
+                            LiquidGlassChip(selected = false, onClick = onOpenAirGap, label = "Air-Gap Hub", tokens = tokens)
+                        }
+                    }
+                }
+            }
         }
     }
 }

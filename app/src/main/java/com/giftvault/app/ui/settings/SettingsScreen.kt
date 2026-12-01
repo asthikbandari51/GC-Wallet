@@ -8,6 +8,8 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -59,7 +61,6 @@ fun SettingsScreen(
     onNavigateToClaims: () -> Unit = {},
     onNavigateToArXRay: () -> Unit = {},
     onNavigateToAirGap: () -> Unit = {},
-    onNavigateToTripMaximizer: () -> Unit = {},
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -78,6 +79,8 @@ fun SettingsScreen(
     var decoyPinInput by remember { mutableStateOf("") }
     var showQuietHoursDialog by remember { mutableStateOf(false) }
     var showCustomSsidDialog by remember { mutableStateOf(false) }
+    var showAdvancedShield by remember { mutableStateOf(false) }
+    var showRulesAndAlerts by remember { mutableStateOf(false) }
 
     val nearbyWifiPermLauncher = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -116,254 +119,207 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // 💳 RuPay & Concierge Services
-            SettingsGlassCard(title = "RuPay & Concierge Services", icon = Icons.Rounded.WorkspacePremium) {
+            // 1. Account & Cards
+            SettingsGlassCard(title = "Account & Cards", icon = Icons.Rounded.CreditCard) {
                 SettingsClickableRow(
-                    title = "RuPay Rewards Assistant",
-                    subtitle = "In-app browser with 1-tap card autofill & voucher capture",
-                    icon = Icons.Rounded.OpenInBrowser,
-                    onClick = onNavigateToRuPayRedeem
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Truztee Claims & Escalation",
-                    subtitle = "Order logs & 1-tap escalation emails to support",
-                    icon = Icons.Rounded.ReceiptLong,
-                    onClick = onNavigateToClaims
-                )
-            }
-
-            // 👤 Profile & Personalization
-            SettingsGlassCard(title = "Profile & Personalization", icon = Icons.Rounded.Person) {
-                SettingsClickableRow(
-                    title = "Your Display Name",
-                    subtitle = if (!uiState.userName.isNullOrBlank()) uiState.userName!! else "Tap to set your name (used for greetings & sharing)",
+                    title = "Display Name",
+                    subtitle = if (!uiState.userName.isNullOrBlank()) uiState.userName!! else "Set name for greetings & card sharing",
                     icon = Icons.Rounded.Badge,
                     onClick = {
                         editNameText = uiState.userName ?: ""
                         showEditNameDialog = true
                     }
                 )
-            }
-
-            // 🎨 Appearance Section
-            SettingsGlassCard(title = "Appearance", icon = Icons.Rounded.Palette) {
-                ThemeSelection(
-                    selectedTheme = uiState.themeMode,
-                    onThemeSelected = { viewModel.setThemeMode(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Outdoor High-Contrast Override",
-                    subtitle = "Deep contrast borders & surfaces for legibility under direct sunlight",
-                    checked = uiState.isHighContrastOutdoor,
-                    onCheckedChange = { viewModel.setHighContrastOutdoor(it) }
-                )
-            }
-
-            // 🔒 Privacy & Security Section
-            SettingsGlassCard(title = "Privacy & Security", icon = Icons.Rounded.Security) {
-                SettingsSwitchRow(
-                    title = "Hide Balances (Privacy Mode)",
-                    subtitle = "Mask balances (₹ ••••) on Home, Vault & Bank Cards",
-                    checked = uiState.isPrivacyModeEnabled,
-                    onCheckedChange = { viewModel.togglePrivacyMode(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Require Biometrics / PIN",
-                    subtitle = "App lock to secure your gift vault upon launch",
-                    checked = uiState.isAppLockEnabled,
-                    onCheckedChange = { viewModel.toggleAppLock(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Mask Bank Card CVV by Default",
-                    subtitle = "Hide CVV (•••) until tapped in bank card vault",
-                    checked = uiState.hideBankCardCvv,
-                    onCheckedChange = { viewModel.toggleHideBankCardCvv(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Require Biometrics / PIN for CVV",
-                    subtitle = "Prompt authentication before revealing or copying CVV",
-                    checked = uiState.requireAuthForCvv,
-                    onCheckedChange = { viewModel.toggleRequireAuthForCvv(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Per-Field Biometric Step-Up",
-                    subtitle = "Require fingerprint/biometric before copying card numbers or revealing PINs",
-                    checked = uiState.requireBiometricForSensitive,
-                    onCheckedChange = { viewModel.setRequireBiometricForSensitive(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
                 SettingsClickableRow(
-                    title = "Duress / Decoy Vault Mode",
-                    subtitle = if (uiState.hasDecoyPin) "Secondary PIN active • Opens decoy profile under duress" else "Disabled • Configure a secondary PIN that opens an isolated decoy wallet",
-                    icon = Icons.Rounded.Shield,
-                    onClick = { showDecoyPinDialog = true }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Snatch-and-Run Dead-Man Switch",
-                    subtitle = "Detects sudden snatch/sprint jerk acceleration -> instant lock, RAM wipe & clipboard clear",
-                    checked = uiState.isSnatchProtectionEnabled,
-                    onCheckedChange = { viewModel.setSnatchProtectionEnabled(it) }
-                )
-                if (uiState.isSnatchProtectionEnabled) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LiquidGlassChip(
-                            selected = uiState.snatchSensitivity == "NORMAL",
-                            onClick = { viewModel.setSnatchSensitivity("NORMAL") },
-                            label = "Normal Sensitivity",
-                            tokens = tokens
-                        )
-                        LiquidGlassChip(
-                            selected = uiState.snatchSensitivity == "HIGH",
-                            onClick = { viewModel.setSnatchSensitivity("HIGH") },
-                            label = "High Sensitivity",
-                            tokens = tokens
-                        )
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "USB / ADB Forensics Lockout",
-                    subtitle = "Automatically mask card codes, PINs & CVVs whenever USB debugging or USB data host is active",
-                    checked = uiState.isUsbForensicsLockoutEnabled,
-                    onCheckedChange = { viewModel.setUsbForensicsLockoutEnabled(it) }
-                )
-            }
-
-            // ✨ Sensors, AR & Tactile UX
-            SettingsGlassCard(title = "Sensors, AR & Tactile UX", icon = Icons.Rounded.Sensors) {
-                SettingsSwitchRow(
-                    title = "Card Material Waveform Haptics",
-                    subtitle = "Metal thud for RuPay/metal cards, paper snap for vouchers, glass clink for modals",
-                    checked = uiState.isCardHapticsEnabled,
-                    onCheckedChange = { viewModel.setCardHapticsEnabled(it) }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsSwitchRow(
-                    title = "Store Wi-Fi / BLE Proximity Pill (Zero-GPS)",
-                    subtitle = "Detects nearby store SSIDs offline without location history to surface relevant vouchers",
-                    checked = uiState.isStoreProximityEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            nearbyWifiPermLauncher?.launch(
-                                arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_SCAN)
-                            )
-                        }
-                        viewModel.setStoreProximityEnabled(enabled)
-                    }
-                )
-                if (uiState.isStoreProximityEnabled) {
-                    Spacer(Modifier.height(6.dp))
-                    SettingsClickableRow(
-                        title = "Add Custom Store Wi-Fi Trigger",
-                        subtitle = "Map a local mall or store SSID keyword to one of your voucher brands",
-                        icon = Icons.Rounded.Wifi,
-                        onClick = { showCustomSsidDialog = true }
-                    )
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "AR Card X-Ray Viewfinder",
-                    subtitle = "Point camera at physical cards to float live Liquid Glass perk & spend badges",
-                    icon = Icons.Rounded.ViewInAr,
-                    onClick = onNavigateToArXRay
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Air-Gapped Transfer Hub",
-                    subtitle = "Animated Fountain QR stream, Ultrasonic Chirp RX, & Shamir 3-of-5 recovery",
-                    icon = Icons.Rounded.QrCode2,
-                    onClick = onNavigateToAirGap
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Trip & Perk Maximizer Solver",
-                    subtitle = "Optimize multi-city RuPay lounge visits, spa/golf perks & voucher stacking offline",
-                    icon = Icons.Rounded.FlightTakeoff,
-                    onClick = onNavigateToTripMaximizer
-                )
-            }
-
-            // 💰 Balance & Expiry Rules
-            SettingsGlassCard(title = "Balance & Expiry Rules", icon = Icons.Rounded.AccountBalance) {
-                val activeExcludedCount = CardCategory.entries.count { cat ->
-                    uiState.excludedCategories.any { it.equals(cat.name, true) || it.equals(cat.displayName, true) }
-                }
-                SettingsClickableRow(
-                    title = "Excluded Balance Categories",
-                    subtitle = "$activeExcludedCount excluded • Exclude non-monetary cards (e.g. OTT) from total balance",
-                    icon = Icons.Rounded.FilterAlt,
-                    onClick = { showCategoryExclusionDialog = true }
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Expiring Soon Alert Window",
-                    subtitle = "Highlight vouchers expiring within ${uiState.expiryAlertDays} days",
-                    icon = Icons.Rounded.DateRange,
-                    onClick = { showExpiryWindowDialog = true }
-                )
-            }
-
-            // 💾 Data & Offline Backups Section
-            SettingsGlassCard(title = "Data & Backups", icon = Icons.Rounded.Storage) {
-                SettingsClickableRow(
-                    title = "Offline Backup & Restore",
-                    subtitle = "Export or import your encrypted vault data (.giftvault)",
-                    icon = Icons.Rounded.FolderZip,
-                    onClick = onNavigateToBackup
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Backup Staleness Safeguard",
-                    subtitle = if (uiState.changesSinceLastBackup > 0)
-                        "${uiState.changesSinceLastBackup} unsaved changes since last export • Tap to export now"
-                    else
-                        "Encrypted backup is up to date • No unsaved changes",
-                    icon = if (uiState.changesSinceLastBackup > 0) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
-                    onClick = onNavigateToBackup
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
-                SettingsClickableRow(
-                    title = "Recycle Bin / Archived Vouchers",
-                    subtitle = "${uiState.archivedCards.size} vouchers in bin • View, restore, or permanently delete",
-                    icon = Icons.Rounded.DeleteSweep,
-                    onClick = { showRecycleBinDialog = true }
-                )
-            }
-
-            // 🌐 Brand Balance Check Portals
-            SettingsGlassCard(title = "Brand Services & Utilities", icon = Icons.Rounded.TravelExplore) {
-                SettingsClickableRow(
-                    title = "Gift Card Balance Check",
-                    subtitle = "Official online portals (Myntra, Reliance, Apollo, Lakme, Decathlon, Kalyan)",
+                    title = "Manage Bank Cards & Billing",
+                    subtitle = "Card vault, billing due dates, NFC tap & camera OCR",
                     icon = Icons.Rounded.AccountBalanceWallet,
+                    onClick = onNavigateToManageCards
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "RuPay Rewards & Claims",
+                    subtitle = "Concierge benefits browser & Truztee escalation claims",
+                    icon = Icons.Rounded.WorkspacePremium,
+                    onClick = onNavigateToRuPayRedeem
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "Check Card Balance Portals",
+                    subtitle = "Official portals (Myntra, Reliance, Apollo, Lakme, Decathlon, Kalyan)",
+                    icon = Icons.Rounded.TravelExplore,
                     onClick = { showBalanceCheckDialog = true }
                 )
             }
 
-            // 🔔 Notifications Section
-            SettingsGlassCard(title = "Notifications", icon = Icons.Rounded.Notifications) {
-                val notifPermLauncher = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission()
-                    ) { }
-                } else null
+            // 2. Appearance & Experience
+            SettingsGlassCard(title = "Appearance & Experience", icon = Icons.Rounded.Palette) {
+                ThemeSelection(
+                    selectedTheme = uiState.themeMode,
+                    onThemeSelected = { viewModel.setThemeMode(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "Outdoor High-Contrast",
+                    subtitle = "Boosted borders & crisp contrast under sunlight",
+                    checked = uiState.isHighContrastOutdoor,
+                    onCheckedChange = { viewModel.setHighContrastOutdoor(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "Tactile Material Haptics",
+                    subtitle = "Subtle iOS-style tactile feedback on card interactions",
+                    checked = uiState.isCardHapticsEnabled,
+                    onCheckedChange = { viewModel.setCardHapticsEnabled(it) }
+                )
+            }
 
+            // 3. Privacy & Security
+            SettingsGlassCard(title = "Privacy & Security", icon = Icons.Rounded.Security) {
+                SettingsSwitchRow(
+                    title = "Biometric / PIN App Lock",
+                    subtitle = "Lock vault access on launch",
+                    checked = uiState.isAppLockEnabled,
+                    onCheckedChange = { viewModel.toggleAppLock(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "Privacy Mode (Mask Balances)",
+                    subtitle = "Hide amounts as ₹ •••• on Home & Cards",
+                    checked = uiState.isPrivacyModeEnabled,
+                    onCheckedChange = { viewModel.togglePrivacyMode(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
                 SettingsClickableRow(
-                    title = "Manage Reminders",
-                    subtitle = "Set expiration alerts for active cards",
+                    title = "Duress / Decoy Vault PIN",
+                    subtitle = if (uiState.hasDecoyPin) "Secondary duress PIN active" else "Configure secondary PIN opening an isolated decoy wallet",
+                    icon = Icons.Rounded.Shield,
+                    onClick = { showDecoyPinDialog = true }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = if (showAdvancedShield) "Hide Advanced Shield & Sensor Controls" else "Advanced Shield & Hardware Sensors",
+                    subtitle = "CVV locks, per-field biometrics, Snatch-and-Run, USB/ADB & Store Wi-Fi triggers",
+                    icon = if (showAdvancedShield) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    onClick = { showAdvancedShield = !showAdvancedShield }
+                )
+
+                AnimatedVisibility(visible = showAdvancedShield) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        SettingsSwitchRow(
+                            title = "Mask Bank Card CVV by Default",
+                            subtitle = "Hide CVV until explicitly tapped",
+                            checked = uiState.hideBankCardCvv,
+                            onCheckedChange = { viewModel.toggleHideBankCardCvv(it) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsSwitchRow(
+                            title = "Biometric Step-Up for CVV & PAN",
+                            subtitle = "Verify credential before revealing CVV or copying sensitive digits",
+                            checked = uiState.requireAuthForCvv || uiState.requireBiometricForSensitive,
+                            onCheckedChange = {
+                                viewModel.toggleRequireAuthForCvv(it)
+                                viewModel.setRequireBiometricForSensitive(it)
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsSwitchRow(
+                            title = "Snatch-and-Run Dead-Man Switch",
+                            subtitle = "Auto-locks vault & clears clipboard on violent snatch motion",
+                            checked = uiState.isSnatchProtectionEnabled,
+                            onCheckedChange = { viewModel.setSnatchProtectionEnabled(it) }
+                        )
+                        if (uiState.isSnatchProtectionEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LiquidGlassChip(
+                                    selected = uiState.snatchSensitivity == "NORMAL",
+                                    onClick = { viewModel.setSnatchSensitivity("NORMAL") },
+                                    label = "Normal",
+                                    tokens = tokens
+                                )
+                                LiquidGlassChip(
+                                    selected = uiState.snatchSensitivity == "HIGH",
+                                    onClick = { viewModel.setSnatchSensitivity("HIGH") },
+                                    label = "High Sensitivity",
+                                    tokens = tokens
+                                )
+                            }
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsSwitchRow(
+                            title = "USB / ADB Forensics Shield",
+                            subtitle = "Masks sensitive data while USB debugging or data host is active",
+                            checked = uiState.isUsbForensicsLockoutEnabled,
+                            onCheckedChange = { viewModel.setUsbForensicsLockoutEnabled(it) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsSwitchRow(
+                            title = "Store Wi-Fi Proximity Trigger (Zero-GPS)",
+                            subtitle = "Matches store Wi-Fi names offline to surface matching vouchers",
+                            checked = uiState.isStoreProximityEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    nearbyWifiPermLauncher?.launch(
+                                        arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_SCAN)
+                                    )
+                                }
+                                viewModel.setStoreProximityEnabled(enabled)
+                            }
+                        )
+                        if (uiState.isStoreProximityEnabled) {
+                            Spacer(Modifier.height(6.dp))
+                            SettingsClickableRow(
+                                title = "Custom Store Wi-Fi Trigger",
+                                subtitle = "Map a local store Wi-Fi SSID keyword to a brand",
+                                icon = Icons.Rounded.Wifi,
+                                onClick = { showCustomSsidDialog = true }
+                            )
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsClickableRow(
+                            title = "Claim History & Escalations",
+                            subtitle = "Open offline Truztee order & support escalation log",
+                            icon = Icons.Rounded.ReceiptLong,
+                            onClick = onNavigateToClaims
+                        )
+                    }
+                }
+            }
+
+            // 4. Backups, Transfers & Alerts
+            val notifPermLauncher = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            } else null
+
+            SettingsGlassCard(title = "Backups, Transfers & Alerts", icon = Icons.Rounded.Storage) {
+                SettingsClickableRow(
+                    title = "Offline Encrypted Backup & Restore",
+                    subtitle = if (uiState.changesSinceLastBackup > 0)
+                        "${uiState.changesSinceLastBackup} unsaved changes • Export .giftvault file"
+                    else
+                        "Up to date • Export or restore password-protected vault",
+                    icon = if (uiState.changesSinceLastBackup > 0) Icons.Rounded.WarningAmber else Icons.Rounded.FolderZip,
+                    onClick = onNavigateToBackup
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "Air-Gapped Hub & AR X-Ray",
+                    subtitle = "QR Fountain Stream, Audio Chirp, 3-of-5 Key Shards",
+                    icon = Icons.Rounded.QrCode2,
+                    onClick = onNavigateToAirGap
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "Expiry & Billing Reminders",
+                    subtitle = "Highlight cards expiring within ${uiState.expiryAlertDays} days",
                     icon = Icons.Rounded.Alarm,
                     onClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -372,16 +328,57 @@ fun SettingsScreen(
                         onNavigateToReminders()
                     }
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.4f))
                 SettingsClickableRow(
-                    title = "Notification Quiet Hours",
-                    subtitle = if (uiState.quietHoursEnabled)
-                        "Muting alerts between ${uiState.quietHoursStart}:00 and ${uiState.quietHoursEnd}:00"
-                    else
-                        "Disabled • Alerts delivered in real time",
-                    icon = Icons.Rounded.Bedtime,
-                    onClick = { showQuietHoursDialog = true }
+                    title = if (showRulesAndAlerts) "Hide Balance Rules & Recycle Bin" else "Balance Rules, Quiet Hours & Recycle Bin",
+                    subtitle = "${uiState.archivedCards.size} archived vouchers • Categories & alert window",
+                    icon = if (showRulesAndAlerts) Icons.Rounded.ExpandLess else Icons.Rounded.Tune,
+                    onClick = { showRulesAndAlerts = !showRulesAndAlerts }
                 )
+
+                AnimatedVisibility(visible = showRulesAndAlerts) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        val activeExcludedCount = CardCategory.entries.count { cat ->
+                            uiState.excludedCategories.any { it.equals(cat.name, true) || it.equals(cat.displayName, true) }
+                        }
+                        SettingsClickableRow(
+                            title = "Excluded Balance Categories",
+                            subtitle = "$activeExcludedCount excluded from total balance",
+                            icon = Icons.Rounded.FilterAlt,
+                            onClick = { showCategoryExclusionDialog = true }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsClickableRow(
+                            title = "Expiry Alert Window (${uiState.expiryAlertDays}d)",
+                            subtitle = "Adjust how early cards show Expiring Soon badges",
+                            icon = Icons.Rounded.DateRange,
+                            onClick = { showExpiryWindowDialog = true }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsClickableRow(
+                            title = "Notification Quiet Hours",
+                            subtitle = if (uiState.quietHoursEnabled)
+                                "Muted ${uiState.quietHoursStart}:00 – ${uiState.quietHoursEnd}:00"
+                            else "Disabled",
+                            icon = Icons.Rounded.Bedtime,
+                            onClick = { showQuietHoursDialog = true }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsClickableRow(
+                            title = "Recycle Bin / Archived Vouchers",
+                            subtitle = "${uiState.archivedCards.size} vouchers archived",
+                            icon = Icons.Rounded.DeleteSweep,
+                            onClick = { showRecycleBinDialog = true }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = tokens.border.copy(alpha = 0.35f))
+                        SettingsClickableRow(
+                            title = "AR Card X-Ray Scanner",
+                            subtitle = "Live camera card overlay",
+                            icon = Icons.Rounded.ViewInAr,
+                            onClick = onNavigateToArXRay
+                        )
+                    }
+                }
             }
 
             // ℹ️ About Section

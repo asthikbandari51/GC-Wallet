@@ -3,6 +3,10 @@ package com.giftvault.app.ui.bankcards
 import android.app.Activity
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -28,21 +32,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.giftvault.app.core.haptics.CardHapticProfile
 import com.giftvault.app.core.nfc.NfcCardReader
+import com.giftvault.app.core.security.BiometricAuthManager
+import com.giftvault.app.core.sharing.BankCardShareMode
+import com.giftvault.app.core.sharing.ShareManager
 import com.giftvault.app.domain.model.BankCard
 import com.giftvault.app.domain.model.BankCardType
 import com.giftvault.app.domain.model.CardNetwork
 import com.giftvault.app.domain.model.CardTier
+import com.giftvault.app.ui.components.CameraCardScannerDialog
+import com.giftvault.app.ui.components.CameraScannerMode
 import com.giftvault.app.ui.components.SpendProgressRing
 import com.giftvault.app.ui.components.glass.*
 
@@ -57,6 +69,9 @@ fun ManageBankCardsScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val nfcReader = remember { NfcCardReader(context) }
+    val shareManager = remember(viewModel.themeManager) { ShareManager(context, viewModel.themeManager) }
+    var shareCardTarget by remember { mutableStateOf<BankCard?>(null) }
+    var showCameraScanner by remember { mutableStateOf(false) }
 
     DisposableEffect(uiState.isNfcScanning) {
         val activity = context as? Activity
@@ -64,14 +79,14 @@ fun ManageBankCardsScreen(
             nfcReader.startReaderMode(
                 activity = activity,
                 onCardRead = { res ->
-                    viewModel.applyNfcMetadata(
-                        cardNumber = res.maskedPan,
-                        expiryMonth = res.expiryMonth,
-                        expiryYear = res.expiryYear,
-                        network = res.network
-                    )
+                    viewModel.applyNfcMetadata(res)
                     viewModel.setNfcScanning(false)
-                    Toast.makeText(context, "Contactless card read: ${res.network.displayName}", Toast.LENGTH_SHORT).show()
+                    viewModel.hapticsManager.performCardHaptic(CardHapticProfile.GLASS_CLINK)
+                    Toast.makeText(
+                        context,
+                        "NFC read: ${res.network.displayName} ••${res.lastFourDigits}",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 },
                 onError = { err ->
                     viewModel.setNfcScanning(false)
@@ -161,6 +176,7 @@ fun ManageBankCardsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 18.dp)
+                .animateContentSize()
         ) {
             // Floating Liquid Glass Search Field
             LiquidGlassSearchBar(
@@ -305,9 +321,22 @@ fun ManageBankCardsScreen(
                                     viewModel.toggleCvvReveal(card.id)
                                 }
                             },
+                            onShare = {
+                                if (uiState.isForensicsLockoutActive) {
+                                    Toast.makeText(context, "Locked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    shareCardTarget = card
+                                }
+                            },
+                            onQuickAddSpend = { amount ->
+                                viewModel.hapticsManager.performCardHaptic(CardHapticProfile.GLASS_CLINK)
+                                viewModel.addQuickSpend(card, amount)
+                                Toast.makeText(context, "Added ₹${amount.toInt()} spend to ${card.cardNickname}", Toast.LENGTH_SHORT).show()
+                            },
                             onEdit = { viewModel.openEditDialog(card) },
                             onDelete = { viewModel.deleteBankCard(card.id) },
                             onSetPrimary = { viewModel.setAsPrimary(card.id) },
+                            modifier = Modifier.animateItem(),
                             tokens = tokens
                         )
                     }
@@ -320,6 +349,29 @@ fun ManageBankCardsScreen(
         BankCardFormDialog(
             uiState = uiState,
             viewModel = viewModel,
+            onLaunchCameraScan = { showCameraScanner = true },
+            tokens = tokens
+        )
+    }
+
+    if (showCameraScanner) {
+        CameraCardScannerDialog(
+            mode = CameraScannerMode.BANK_CARD,
+            onDismiss = { showCameraScanner = false },
+            onBankCardDetected = { ocrResult ->
+                viewModel.applyOcrMetadata(ocrResult)
+                viewModel.hapticsManager.performCardHaptic(CardHapticProfile.GLASS_CLINK)
+                Toast.makeText(context, "Scanned card details applied!", Toast.LENGTH_SHORT).show()
+            },
+            tokens = tokens
+        )
+    }
+
+    shareCardTarget?.let { targetCard ->
+        BankCardShareBottomSheet(
+            card = targetCard,
+            shareManager = shareManager,
+            onDismiss = { shareCardTarget = null },
             tokens = tokens
         )
     }
@@ -387,13 +439,24 @@ private fun LiquidBankCardItem(
     requireAuthForCvv: Boolean,
     onToggleReveal: () -> Unit,
     onToggleCvvReveal: () -> Unit,
+    onShare: () -> Unit,
+    onQuickAddSpend: (Double) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSetPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
     tokens: LiquidGlassTokens
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val density = LocalDensity.current.density
+    var isFlipped by remember(card.id) { mutableStateOf(false) }
+    val rotationY by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+        label = "bank_card_flip"
+    )
+    val daysLeft = remember(card.dueDayOfMonth) { card.daysUntilDue() }
 
     val displayedNumber = if (isRevealed) {
         card.cardNumber.chunked(4).joinToString(" ")
@@ -402,13 +465,13 @@ private fun LiquidBankCardItem(
     }
 
     val isCvvShown = if (hideBankCardCvv) isCvvRevealed else isRevealed
-    val displayedCvv = if (isCvvShown) card.cvv else "•••"
+    val displayedCvv = if (isCvvShown) card.cvv.ifBlank { "—" } else "•••"
 
     val handleCvvAction: (() -> Unit) -> Unit = { action ->
         if (!isCvvShown && requireAuthForCvv) {
-            val activity = context as? androidx.fragment.app.FragmentActivity
+            val activity = context as? FragmentActivity
             if (activity != null) {
-                com.giftvault.app.core.security.BiometricAuthManager().authenticate(
+                BiometricAuthManager().authenticate(
                     activity = activity,
                     title = "Authenticate to reveal CVV",
                     subtitle = "Verify credential to unlock card security code",
@@ -428,7 +491,7 @@ private fun LiquidBankCardItem(
         elevation = if (card.isPrimary) 6.dp else 2.dp,
         borderBrush = if (card.isPrimary) tokens.activeBorderGradient else tokens.borderGradient,
         borderWidth = if (card.isPrimary) 1.5.dp else 1.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         tokens = tokens
     ) {
         Column(
@@ -442,7 +505,7 @@ private fun LiquidBankCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
                             .size(42.dp)
@@ -524,33 +587,40 @@ private fun LiquidBankCardItem(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    LiquidGlassIconButton(
+                        onClick = onShare,
+                        icon = Icons.Rounded.Share,
+                        contentDescription = "Share Card",
+                        size = 30.dp,
+                        iconSize = 15.dp,
+                        tint = tokens.primaryAccent,
+                        tokens = tokens
+                    )
                     LiquidGlassIconButton(
                         onClick = onToggleReveal,
                         icon = if (isRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                         contentDescription = "Toggle Reveal",
-                        size = 32.dp,
-                        iconSize = 16.dp,
+                        size = 30.dp,
+                        iconSize = 15.dp,
                         tint = tokens.primaryAccent,
                         tokens = tokens
                     )
-                    Spacer(Modifier.width(6.dp))
                     LiquidGlassIconButton(
                         onClick = onEdit,
                         icon = Icons.Rounded.Edit,
                         contentDescription = "Edit",
-                        size = 32.dp,
-                        iconSize = 16.dp,
+                        size = 30.dp,
+                        iconSize = 15.dp,
                         tint = tokens.textSecondary,
                         tokens = tokens
                     )
-                    Spacer(Modifier.width(6.dp))
                     LiquidGlassIconButton(
                         onClick = onDelete,
                         icon = Icons.Rounded.Delete,
                         contentDescription = "Delete",
-                        size = 32.dp,
-                        iconSize = 16.dp,
+                        size = 30.dp,
+                        iconSize = 15.dp,
                         tint = Color(0xFFEF4444),
                         tokens = tokens
                     )
@@ -568,7 +638,7 @@ private fun LiquidBankCardItem(
                 else -> Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0F172A)))
             }
 
-            // Realistic Physical Card Visual Panel
+            // Realistic Interactive 3D Flip Physical Card Visual Panel (Tap to Flip Front <-> Back)
             LiquidGlassSurface(
                 shape = RoundedCornerShape(18.dp),
                 elevation = 4.dp,
@@ -579,121 +649,259 @@ private fun LiquidBankCardItem(
                         Color.White.copy(alpha = 0.05f)
                     )
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        this.rotationY = rotationY
+                        cameraDistance = 14f * density
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { isFlipped = !isFlipped },
                 tokens = tokens
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    CardPatinaFrostOverlay(
-                        iridescenceStrength = if (card.isPrimary || card.currentQuarterSpend > 0) 0.75f else 0.25f,
-                        cornerRadius = 18.dp,
-                        showFrostPill = false,
-                        modifier = Modifier.matchParentSize()
-                    )
-                    Column(modifier = Modifier.padding(16.dp)) {
-                    // Card Number & 1-Tap Copy
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = displayedNumber,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.sp
-                            ),
-                            color = Color.White
+                if (rotationY <= 90f) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        CardPatinaFrostOverlay(
+                            iridescenceStrength = if (card.isPrimary || card.currentQuarterSpend > 0) 0.75f else 0.25f,
+                            cornerRadius = 18.dp,
+                            showFrostPill = false,
+                            modifier = Modifier.matchParentSize()
                         )
-                        IconButton(
-                            onClick = {
-                                clipboardManager.setText(AnnotatedString(card.cardNumber))
-                                Toast.makeText(context, "Card number copied", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy Card Number",
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // Cardholder & Expiry / CVV Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                "CARDHOLDER",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.5f),
-                                fontSize = 9.sp
-                            )
-                            Text(
-                                card.cardholderName.ifBlank { "VALUED CARDHOLDER" }.uppercase(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            // Card Number & 1-Tap Copy
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    "EXPIRES",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.5f),
-                                    fontSize = 9.sp
-                                )
-                                Text(
-                                    "${card.expiryMonth.padStart(2, '0')}/${card.expiryYear.takeLast(2)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                    fontWeight = FontWeight.Bold,
+                                    text = displayedNumber,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 2.sp
+                                    ),
                                     color = Color.White
                                 )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    daysLeft?.let { d ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (d <= 5) Color(0xCCEF4444) else Color(0x4410B981)
+                                        ) {
+                                            Text(
+                                                text = if (d == 0) "DUE TODAY" else "DUE ${d}D",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(card.cardNumber))
+                                            Toast.makeText(context, "Card number copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy Card Number",
+                                            tint = Color.White.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
 
-                            if (card.cvv.isNotBlank()) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable {
-                                        handleCvvAction { onToggleCvvReveal() }
-                                    }
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.height(12.dp))
+
+                            // Cardholder & Expiry / CVV Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        "CARDHOLDER",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.5f),
+                                        fontSize = 9.sp
+                                    )
+                                    Text(
+                                        card.cardholderName.ifBlank { "VALUED CARDHOLDER" }.uppercase(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            "CVV",
+                                            "EXPIRES",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.5f),
                                             fontSize = 9.sp
                                         )
-                                        Spacer(Modifier.width(2.dp))
-                                        Icon(
-                                            if (isCvvShown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = "Toggle CVV",
-                                            tint = Color.White.copy(alpha = 0.5f),
-                                            modifier = Modifier.size(10.dp)
+                                        Text(
+                                            "${card.expiryMonth.padStart(2, '0')}/${card.expiryYear.takeLast(2)}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
                                         )
                                     }
+
+                                    if (card.cvv.isNotBlank()) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.clickable {
+                                                handleCvvAction { onToggleCvvReveal() }
+                                            }
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "CVV",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.5f),
+                                                    fontSize = 9.sp
+                                                )
+                                                Spacer(Modifier.width(2.dp))
+                                                Icon(
+                                                    if (isCvvShown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = "Toggle CVV",
+                                                    tint = Color.White.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                            Text(
+                                                displayedCvv,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFFD700)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Card Back Face (corrected rotationY = 180f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { this.rotationY = 180f }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
+                                .background(Color(0xCC020617))
+                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Signature Strip + CVV Copy
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x33FFFFFF)),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
                                     Text(
-                                        displayedCvv,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                        text = if (card.hasBillingCycle) {
+                                            "Stmt Day ${card.statementDayOfMonth ?: "—"} • Due Day ${card.dueDayOfMonth ?: "—"}"
+                                        } else {
+                                            "Tap card to flip front"
+                                        },
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0x33FFD700),
+                                    modifier = Modifier.clickable { handleCvvAction { onToggleCvvReveal() } }
+                                ) {
+                                    Text(
+                                        text = "CVV $displayedCvv",
+                                        color = Color(0xFFFFD700),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
+                            // Quick Back Actions: Log Spend & Share
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0x2810B981),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onQuickAddSpend(500.0) }
+                                ) {
+                                    Text(
+                                        "+₹500 Spend",
+                                        color = Color(0xFF34D399),
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFFD700)
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0x286366F1),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onQuickAddSpend(2000.0) }
+                                ) {
+                                    Text(
+                                        "+₹2,000 Spend",
+                                        color = Color(0xFFA5B4FC),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0x28FFFFFF),
+                                    modifier = Modifier.clickable { onShare() }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Share,
+                                        contentDescription = "Share Card",
+                                        tint = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp).size(16.dp)
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
             }
 
             // Spend Milestone Tracker: ONLY SHOW IF CARD HAS SPEND TARGET > 0
@@ -768,6 +976,7 @@ private fun LiquidBankCardItem(
 private fun BankCardFormDialog(
     uiState: ManageBankCardsUiState,
     viewModel: ManageBankCardsViewModel,
+    onLaunchCameraScan: () -> Unit,
     tokens: LiquidGlassTokens
 ) {
     val banks = listOf("PNB", "HDFC", "SBI", "ICICI", "Axis", "Bank of Baroda", "Kotak", "Other")
@@ -971,17 +1180,27 @@ private fun BankCardFormDialog(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Contactless Tap", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                LiquidGlassButton(
+                    onClick = onLaunchCameraScan,
+                    text = "Camera Scan",
+                    icon = Icons.Rounded.PhotoCamera,
+                    style = GlassButtonStyle.PRIMARY,
+                    height = 38.dp,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                    tokens = tokens
+                )
                 LiquidGlassButton(
                     onClick = { viewModel.setNfcScanning(true) },
-                    text = "NFC Tap to Scan",
+                    text = "NFC Tap",
                     icon = Icons.Rounded.Nfc,
                     style = GlassButtonStyle.SECONDARY,
-                    height = 36.dp,
+                    height = 38.dp,
                     fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
                     tokens = tokens
                 )
             }
@@ -1187,6 +1406,32 @@ private fun BankCardFormDialog(
                 )
             }
 
+            // Optional Billing Cycle Days (for Due Countdown Alerts)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = uiState.statementDayInput,
+                    onValueChange = { viewModel.onStatementDayChanged(it) },
+                    label = { Text("Statement Day (1-31)") },
+                    placeholder = { Text("e.g. 12", color = tokens.textTertiary) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = glassTextFieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = uiState.dueDayInput,
+                    onValueChange = { viewModel.onDueDayChanged(it) },
+                    label = { Text("Due Day (1-31)") },
+                    placeholder = { Text("e.g. 2", color = tokens.textTertiary) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = glassTextFieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             // Primary Checkbox
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1199,6 +1444,139 @@ private fun BankCardFormDialog(
                     onCheckedChange = { viewModel.onIsPrimaryChanged(it) }
                 )
                 Text("Set as Primary Card Profile", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BankCardShareBottomSheet(
+    card: BankCard,
+    shareManager: ShareManager,
+    onDismiss: () -> Unit,
+    tokens: LiquidGlassTokens
+) {
+    val context = LocalContext.current
+    var includeExpiry by remember { mutableStateOf(true) }
+    var includeFullNumber by remember { mutableStateOf(false) }
+    var includeCvv by remember { mutableStateOf(false) }
+
+    val runWithAuth: (() -> Unit) -> Unit = { action ->
+        if (includeFullNumber || includeCvv) {
+            val activity = context as? FragmentActivity
+            if (activity != null) {
+                BiometricAuthManager().authenticate(
+                    activity = activity,
+                    title = "Confirm Bank Card Share",
+                    subtitle = "Authenticate before exporting unmasked card credentials",
+                    onSuccess = { action() },
+                    onError = { Toast.makeText(context, "Authentication cancelled", Toast.LENGTH_SHORT).show() }
+                )
+            } else {
+                action()
+            }
+        } else {
+            action()
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.Transparent,
+        dragHandle = null
+    ) {
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            elevation = 16.dp,
+            borderBrush = tokens.activeBorderGradient,
+            tokens = tokens,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(tokens.textTertiary.copy(alpha = 0.4f))
+                )
+                Text("Share Bank Card", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = tokens.textPrimary)
+                Text(
+                    "${card.bankName} • ${card.cardNickname} (•••• ${card.lastFourDigits})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.primaryAccent,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Include Expiry Date (MM/YY)", color = tokens.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Switch(checked = includeExpiry, onCheckedChange = { includeExpiry = it })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Include Full 16-Digit Number", color = tokens.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Requires biometric lock confirmation", color = tokens.textSecondary, fontSize = 11.sp)
+                    }
+                    Switch(checked = includeFullNumber, onCheckedChange = { includeFullNumber = it })
+                }
+                if (card.cvv.isNotBlank()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Include Security CVV", color = Color(0xFFEF4444), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Sensitive • Off by default", color = tokens.textSecondary, fontSize = 11.sp)
+                        }
+                        Switch(checked = includeCvv, onCheckedChange = { includeCvv = it })
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassButton(
+                        onClick = {
+                            runWithAuth {
+                                shareManager.shareBankCard(
+                                    card = card,
+                                    mode = if (includeFullNumber || includeCvv) BankCardShareMode.FULL_TEXT else BankCardShareMode.MASKED_TEXT,
+                                    includeExpiry = includeExpiry,
+                                    includeFullNumber = includeFullNumber,
+                                    includeCvv = includeCvv
+                                )
+                                onDismiss()
+                            }
+                        },
+                        text = if (includeFullNumber || includeCvv) "Share Details" else "Safe Masked Text",
+                        icon = Icons.Rounded.Share,
+                        style = GlassButtonStyle.PRIMARY,
+                        modifier = Modifier.weight(1f),
+                        tokens = tokens
+                    )
+                    LiquidGlassButton(
+                        onClick = {
+                            runWithAuth {
+                                shareManager.shareBankCard(
+                                    card = card,
+                                    mode = BankCardShareMode.VISUAL_CARD,
+                                    includeExpiry = includeExpiry,
+                                    includeFullNumber = includeFullNumber
+                                )
+                                onDismiss()
+                            }
+                        },
+                        text = "Card Pass PNG",
+                        icon = Icons.Rounded.Image,
+                        style = GlassButtonStyle.SECONDARY,
+                        modifier = Modifier.weight(1f),
+                        tokens = tokens
+                    )
+                }
             }
         }
     }

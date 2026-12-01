@@ -101,7 +101,7 @@ class SettingsViewModel @Inject constructor(
                     expiryAlertDays = expiryDays,
                     excludedCategories = excluded,
                     archivedCards = archived,
-                    appVersion = "9.3.0",
+                    appVersion = "9.4.0",
                     changesSinceLastBackup = changes,
                     isHighContrastOutdoor = highContrast,
                     requireBiometricForSensitive = reqBiometric,

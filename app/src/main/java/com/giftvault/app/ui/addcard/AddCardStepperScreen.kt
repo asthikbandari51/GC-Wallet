@@ -1,11 +1,14 @@
 package com.giftvault.app.ui.addcard
 
+import android.Manifest
 import android.app.DatePickerDialog
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -43,6 +46,8 @@ import com.giftvault.app.core.templates.TemplateManifest
 import com.giftvault.app.core.templates.TemplateRegistry
 import com.giftvault.app.domain.model.CardCategory
 import com.giftvault.app.ui.components.AddReceiptBottomSheet
+import com.giftvault.app.ui.components.CameraCardScannerDialog
+import com.giftvault.app.ui.components.CameraScannerMode
 import com.giftvault.app.ui.components.GiftCardVisual
 import com.giftvault.app.ui.components.glass.*
 import com.giftvault.app.ui.reviewparse.ParseReviewSheet
@@ -64,12 +69,25 @@ fun AddCardStepperScreen(
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isPinVisible by remember { mutableStateOf(false) }
     var showTemplateSheet by remember { mutableStateOf(false) }
+    var showLiveCameraScanner by remember { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         if (success && tempCameraUri != null) {
             viewModel.parseFromImage(tempCameraUri!!)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val uri = CameraUtils.createTempCameraUri(context)
+            tempCameraUri = uri
+            cameraLauncher.launch(uri)
+        } else {
+            Toast.makeText(context, "Camera permission is required to scan gift cards.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -222,11 +240,7 @@ fun AddCardStepperScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LiquidGlassButton(
-                            onClick = {
-                                val uri = CameraUtils.createTempCameraUri(context)
-                                tempCameraUri = uri
-                                cameraLauncher.launch(uri)
-                            },
+                            onClick = { showLiveCameraScanner = true },
                             modifier = Modifier.weight(1f),
                             height = 38.dp,
                             text = "Camera",
@@ -870,6 +884,16 @@ fun AddCardStepperScreen(
                 }
             }
         }
+    }
+
+    if (showLiveCameraScanner) {
+        CameraCardScannerDialog(
+            mode = CameraScannerMode.GIFT_CARD,
+            onDismiss = { showLiveCameraScanner = false },
+            onGiftCardTextDetected = { rawText -> viewModel.parseFromText(rawText) },
+            onPickImageFallback = { uri -> viewModel.parseFromImage(uri) },
+            tokens = tokens
+        )
     }
 
     if (uiState.showAddReceiptSheet) {

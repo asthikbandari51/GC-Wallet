@@ -15,13 +15,30 @@
 
 Download the latest ready-to-install Android APK directly from GitHub Releases:
 
-👉 **[Download Latest GiftVault APK (v9.3.0)](https://github.com/asthikbandari51/GC-Wallet/releases/latest)**
+👉 **[Download Latest GiftVault APK (v9.4.0)](https://github.com/asthikbandari51/GC-Wallet/releases/latest)**
 
 ---
 
-## 🌟 Key Features (v9.3.0 Sovereign Air-Gap, AR & Paranoid Defense Edition)
+## 🌟 Key Features (v9.4.0 Precision Scanner, EMV NFC & Liquid Motion Edition)
 
-### 📡 1. Air-Gapped & Steganographic Transfers
+### 📸 1. CameraX Card Scanners & AR X-Ray Precision
+- **Live CameraX Bank Card & Gift Card OCR**: Built-in on-device CameraX + ML Kit live card reader detects horizontal, embossed, and vertical-stacked 4-digit debit/credit card numbers (with Luhn validation), `MM/YY` expiry, bank issuer, network (`RuPay` / `Visa` / `Mastercard` / `Amex` / `Diners`), and cardholder name—plus 1-tap Gallery fallback without fragile external camera app intents.
+- **Refined AR Card X-Ray Viewfinder**: Exact `FILL_CENTER` preview aspect-ratio coordinate projection + OCR digit-healing (`O->0`, `I/l->1`, `B->8`) accurately pins Liquid Glass perk & spend badges directly over physical cards.
+
+### 📲 2. Full EMV Contactless NFC Card Reader (`IsoDep`)
+- **Complete PPSE -> GPO -> AFL -> BER-TLV Flow**: Queries `2PAY.SYS.DDF01` (PPSE) for dynamic AID discovery, builds compliant PDOL `9F38` (`GET PROCESSING OPTIONS` `80 A8`), traverses `AFL (94)` & SFI records, and decodes tags `5A`, `57`, `5F24`, and `5F20` offline with main-looper safe UI updates across RuPay, Visa, Mastercard, Amex, and Diners cards.
+
+### 💳 3. Interactive 3D Bank Card Flip, Billing Cycle & Privacy-First Sharing
+- **3D Card Back + Billing Due Countdown**: Tap any bank card to flip it with spring-damped 3D rotation—revealing CVV, Statement Day / Due Day reminders (`DUE 3D`), and 1-tap `+₹500` / `+₹2,000` spend logging.
+- **Privacy-First Bank Card Share Sheet**: Share safe masked card details (`•••• •••• •••• 1234`, CVV excluded by default), high-resolution styled PNG card passes, or biometric-gated full credentials only when explicitly enabled.
+
+### 🔍 4. iOS / ColorOS Fluid Motion, Spotlight Search & Streamlined Settings
+- **Spatial Spring Transitions & Sliding Frosted Dock**: Smooth horizontal parallax push transitions, cross-fading tabs, and a spring-gliding capsule active indicator in the bottom navigation dock.
+- **Home Spotlight Quick Search**: Instant frosted search sheet across Gift Vouchers, Bank Cards, and Sovereign Utilities.
+- **Redesigned Air-Gapped Transfer Studio**: Sliding segmented switcher across Animated QR Fountain TX (with auto max-brightness boost), Corner-Reticle QR RX, Acoustic Sonar Chirp RX, and 3-of-5 Shamir Key Shards.
+- **Decluttered 5-Group Settings**: Organized cleanly into *Account & Cards*, *Appearance & Experience*, *Privacy & Security* (with collapsible Advanced Shield drawer), *Backups, Transfers & Alerts*, and *About*.
+
+### 📡 5. Air-Gapped & Steganographic Transfers
 - **Custom Gallery Photo Steganography + Share-Sheet Extract**: Hide your AES-256-GCM encrypted wallet inside any photo in your Android Gallery (PNG LSB encoding); sharing a stego PNG back to GiftVault Pro auto-detects the `GVST` header and launches the password restore modal.
 - **Animated QR "Fountain Code" Streaming**: Luby Transform (LT) rateless erasure-coded QR stream transfers your entire encrypted wallet across two phones with zero Wi-Fi, Bluetooth, USB, or NFC—recovering cleanly from dropped frames or screen glare via Belief Propagation decoding.
 - **Ultrasonic / Acoustic "Chirp" Voucher Beaming**: Shares a single voucher code & PIN offline via a 2–3 second Frequency-Shift Keying (FSK) audio chirp (`AudioTrack` -> `AudioRecord` Goertzel demodulation) with both Near-Ultrasonic (~18 kHz) and Audible bands.
@@ -37,10 +54,9 @@ Download the latest ready-to-install Android APK directly from GitHub Releases:
 - **USB / ADB Forensics Lockout**: Detects `ADB_ENABLED` or active USB data hosts and masks all card numbers, CVVs, PINs, and barcodes until disconnected (paired with a 1-tap **Counter Shield** toggle on Home).
 - **Time-Bombed "Burner" Share Cards**: Dual delivery via GiftVault-to-GiftVault self-destructing `GVBURN1:` QR/token AND standalone offline `.html` passes that permanently blur/shred after 1 view or 15 minutes.
 
-### ✨ 4. Living Liquid Glass, Material Haptics & Trip Solver
+### ✨ 6. Living Liquid Glass & Material Haptics
 - **Custom Waveform "Card Material" Haptics**: Distinct tactile profiles (`METAL_THUD` for metal/RuPay cards, `PAPER_SNAP` for gift vouchers, `GLASS_CLINK` for Liquid Glass sheets).
 - **Card "Patina & Frost" Visual Aging**: Vouchers within 48 hours of expiry develop refractive ice-crystal edges; active/primary cards accumulate a gyroscope-reactive iridescent sheen.
-- **Offline "Trip & Perk Maximizer" Solver**: Multi-city itinerary & shopping constraint solver optimizing complimentary airport lounges, spa/golf quotas, and expiring voucher stacks offline.
 
 ---
 
@@ -114,7 +130,7 @@ GiftVault Pro follows modern Android architecture guidelines with strict separat
 app/src/main/java/com/giftvault/app/
 ├── core/
 │   ├── backup/          # Portable PBKDF2 + AES-GCM BackupManager & RestoreManager
-│   ├── database/        # Room Database v5, DAOs, and Entities
+│   ├── database/        # Room Database v7, DAOs, and Entities
 │   ├── security/        # CryptoManager, BiometricAuthManager, SteganographyManager
 │   ├── ingestion/       # Smart clipboard ingestion & voucher parsing engine
 │   ├── rupay/           # RuPay perk tracker & concierge helper
@@ -142,7 +158,7 @@ app/src/main/java/com/giftvault/app/
 - **Language**: Kotlin 2.0.0
 - **UI Toolkit**: Jetpack Compose (100% declarative UI)
 - **Architecture**: MVVM + Clean Architecture + StateFlow
-- **Local Database**: Android Room v5 (SQLite) with AES-256 field-level encryption
+- **Local Database**: Android Room v7 (SQLite) with AES-256 field-level encryption
 - **Dependency Injection**: Dagger Hilt
 - **Serialization**: Kotlinx Serialization (JSON)
 - **Cryptography**: `javax.crypto` (PBKDF2WithHmacSHA256, AES/GCM/NoPadding, AndroidKeyStore)

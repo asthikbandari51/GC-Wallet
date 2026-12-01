@@ -15,8 +15,8 @@ android {
         applicationId = "com.giftvault.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 90300
-        versionName = "9.3.0"
+        versionCode = 90400
+        versionName = "9.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

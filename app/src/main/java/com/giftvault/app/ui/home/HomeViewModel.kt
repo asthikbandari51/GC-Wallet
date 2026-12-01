@@ -59,6 +59,8 @@ data class HomeUiState(
     val isCounterShieldActive: Boolean = false,
     val isForensicsLockoutActive: Boolean = false,
     val storeProximityMatch: StoreMatchResult? = null,
+    val allSearchableCards: List<GiftCard> = emptyList(),
+    val upcomingDueCards: List<Pair<BankCard, Int>> = emptyList(),
     val isLoading: Boolean = true
 )
 
@@ -213,6 +215,11 @@ class HomeViewModel @Inject constructor(
             qSpend = targetedCards.sumOf { it.currentQuarterSpend }
         }
 
+        val upcomingDue = userData.bankCards.mapNotNull { card ->
+            val d = card.daysUntilDue()
+            if (d != null && d in 0..5) card to d else null
+        }.sortedBy { it.second }
+
         HomeUiState(
             userName = userData.userName,
             bankCards = userData.bankCards,
@@ -236,6 +243,8 @@ class HomeViewModel @Inject constructor(
             isCounterShieldActive = securityQuad.first,
             isForensicsLockoutActive = securityQuad.second.first,
             storeProximityMatch = securityQuad.second.second,
+            allSearchableCards = activeCards,
+            upcomingDueCards = upcomingDue,
             isLoading = false
         )
     }.stateIn(

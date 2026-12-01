@@ -40,7 +40,9 @@ fun BankCardEntity.toDomain(cryptoManager: CryptoManager): BankCard {
         currentQuarterSpend = this.currentQuarterSpend,
         customFinish = this.customFinish,
         badgeTag = this.badgeTag,
-        isDecoy = this.isDecoy
+        isDecoy = this.isDecoy,
+        statementDayOfMonth = this.statementDayOfMonth,
+        dueDayOfMonth = this.dueDayOfMonth
     )
 }
 
@@ -68,6 +70,8 @@ fun BankCard.toEntity(cryptoManager: CryptoManager): BankCardEntity {
         currentQuarterSpend = this.currentQuarterSpend,
         customFinish = this.customFinish,
         badgeTag = this.badgeTag,
-        isDecoy = this.isDecoy
+        isDecoy = this.isDecoy,
+        statementDayOfMonth = this.statementDayOfMonth,
+        dueDayOfMonth = this.dueDayOfMonth
     )
 }

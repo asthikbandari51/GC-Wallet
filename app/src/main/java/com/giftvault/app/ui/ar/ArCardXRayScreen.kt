@@ -41,6 +41,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.giftvault.app.core.database.dao.PerkQuotaDao
 import com.giftvault.app.core.database.entity.PerkType
+import com.giftvault.app.core.parser.BankCardOcrParser
+import com.giftvault.app.core.parser.BankCardOcrResult
 import com.giftvault.app.core.rupay.PnbCardBenefitSummary
 import com.giftvault.app.core.rupay.RupayBenefitTracker
 import com.giftvault.app.data.repository.BankCardRepository
@@ -111,6 +113,7 @@ fun ArCardXRayScreen(
     }
 
     var detectedOverlays by remember { mutableStateOf<List<ArDetectedCardOverlay>>(emptyList()) }
+    var detectedUnlinkedCard by remember { mutableStateOf<BankCardOcrResult?>(null) }
     var selectedCard by remember { mutableStateOf<BankCard?>(null) }
     var lastAnalyzedMs by remember { mutableStateOf(0L) }
     var previewSize by remember { mutableStateOf(IntSize(1, 1)) }
@@ -135,38 +138,50 @@ fun ArCardXRayScreen(
                     onAnalyzeFrame = { imageProxy ->
                         val now = System.currentTimeMillis()
                         val mediaImage = imageProxy.image
-                        if (mediaImage == null || now - lastAnalyzedMs < 220L || bankCards.isEmpty()) {
+                        if (mediaImage == null || now - lastAnalyzedMs < 200L) {
                             imageProxy.close()
                             return@CameraXAnalyzerPreview
                         }
                         lastAnalyzedMs = now
                         val rot = imageProxy.imageInfo.rotationDegrees
-                        val imgW = if (rot == 90 || rot == 270) imageProxy.height else imageProxy.width
-                        val imgH = if (rot == 90 || rot == 270) imageProxy.width else imageProxy.height
+                        val imgW = (if (rot == 90 || rot == 270) imageProxy.height else imageProxy.width).coerceAtLeast(1)
+                        val imgH = (if (rot == 90 || rot == 270) imageProxy.width else imageProxy.height).coerceAtLeast(1)
                         val inputImage = InputImage.fromMediaImage(mediaImage, rot)
 
                         recognizer.process(inputImage)
                             .addOnSuccessListener { visionText ->
                                 val matches = ArrayList<ArDetectedCardOverlay>()
                                 val seenIds = HashSet<Long>()
-                                val fourDigitRegex = Regex("\\b\\d{4}\\b")
+                                val pW = previewSize.width.coerceAtLeast(1).toFloat()
+                                val pH = previewSize.height.coerceAtLeast(1).toFloat()
+                                // FILL_CENTER aspect-ratio transform (image -> screen space)
+                                val scale = maxOf(pW / imgW.toFloat(), pH / imgH.toFloat())
+                                val offsetX = (pW - imgW * scale) / 2f
+                                val offsetY = (pH - imgH * scale) / 2f
 
-                                for (block in visionText.textBlocks) {
-                                    val txt = block.text
-                                    val digitGroups = fourDigitRegex.findAll(txt).map { it.value }.toList()
+                                val segmentsToScan = visionText.textBlocks.flatMap { blk ->
+                                    listOf(blk.text to blk.boundingBox) + blk.lines.map { it.text to it.boundingBox }
+                                }
+                                for ((txt, segBox) in segmentsToScan) {
+                                    val healed = BankCardOcrParser.healNumericLine(txt)
+                                    val healedDigits = healed.filter { it.isDigit() }
+                                    val digitGroups = Regex("\\d{4}").findAll(healed)
+                                        .map { it.value }.toSet()
+
                                     val matchedCard = bankCards.find { card ->
                                         val last4 = card.lastFourDigits
-                                        (last4.length == 4 && digitGroups.contains(last4)) ||
-                                            (card.bankName.isNotBlank() && txt.contains(card.bankName, true) && digitGroups.any { it == last4 })
+                                        last4.length == 4 && (
+                                            digitGroups.contains(last4) ||
+                                                healedDigits.contains(last4)
+                                            )
                                     }
                                     if (matchedCard != null && seenIds.add(matchedCard.id)) {
-                                        val box = block.boundingBox ?: Rect(0, 0, imgW / 2, imgH / 3)
-                                        val norm = NormalizedBox(
-                                            left = (box.left.toFloat() / imgW.coerceAtLeast(1)).coerceIn(0.04f, 0.72f),
-                                            top = (box.top.toFloat() / imgH.coerceAtLeast(1)).coerceIn(0.12f, 0.72f),
-                                            right = (box.right.toFloat() / imgW.coerceAtLeast(1)).coerceIn(0.25f, 0.96f),
-                                            bottom = (box.bottom.toFloat() / imgH.coerceAtLeast(1)).coerceIn(0.25f, 0.88f)
-                                        )
+                                        val box = segBox ?: Rect(imgW / 6, imgH / 3, imgW * 5 / 6, imgH * 2 / 3)
+                                        val sLeft = ((box.left * scale + offsetX) / pW).coerceIn(0.04f, 0.72f)
+                                        val sTop = ((box.top * scale + offsetY) / pH).coerceIn(0.14f, 0.76f)
+                                        val sRight = ((box.right * scale + offsetX) / pW).coerceIn(sLeft + 0.18f, 0.96f)
+                                        val sBottom = ((box.bottom * scale + offsetY) / pH).coerceIn(sTop + 0.08f, 0.90f)
+                                        val norm = NormalizedBox(sLeft, sTop, sRight, sBottom)
                                         val cardQuotas = quotas.filter { it.cardId == matchedCard.id && it.perkType == PerkType.LOUNGE_DOMESTIC.name }
                                         val remLounges = cardQuotas.sumOf { (it.totalEntitlement - it.usedCount).coerceAtLeast(0) }
                                         val summary = summaries.find { it.card.id == matchedCard.id }
@@ -186,6 +201,12 @@ fun ArCardXRayScreen(
                                     }
                                 }
                                 detectedOverlays = matches
+                                detectedUnlinkedCard = if (matches.isEmpty()) {
+                                    val ocr = BankCardOcrParser.parse(visionText.text)
+                                    if (ocr.cardNumber.length >= 12) ocr else null
+                                } else {
+                                    null
+                                }
                             }
                             .addOnCompleteListener {
                                 imageProxy.close()
@@ -329,6 +350,55 @@ fun ArCardXRayScreen(
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            // Unlinked Physical Card Detected Bottom Pill
+            detectedUnlinkedCard?.let { scanned ->
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    surfaceBrush = Brush.verticalGradient(listOf(Color(0xE8141936), Color(0xF0080B1A))),
+                    borderBrush = tokens.activeBorderGradient,
+                    borderWidth = 1.2.dp,
+                    tokens = tokens,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Card Ending ••${scanned.cardNumber.takeLast(4)} Detected",
+                                color = Color(0xFF34D399),
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                listOfNotNull(
+                                    scanned.network?.displayName,
+                                    scanned.bankName.takeIf { it.isNotBlank() },
+                                    "Not saved in Card Vault yet"
+                                ).joinToString(" • "),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        LiquidGlassButton(
+                            onClick = onNavigateToManageCards,
+                            text = "Open Cards",
+                            style = GlassButtonStyle.PRIMARY,
+                            height = 36.dp,
+                            fontSize = 11.sp,
+                            tokens = tokens
                         )
                     }
                 }

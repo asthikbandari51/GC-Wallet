@@ -39,6 +39,8 @@ import com.giftvault.app.core.receipts.CameraUtils
 import com.giftvault.app.domain.model.CardCategory
 import com.giftvault.app.domain.model.Receipt
 import com.giftvault.app.ui.components.AddReceiptBottomSheet
+import com.giftvault.app.ui.components.CameraCardScannerDialog
+import com.giftvault.app.ui.components.CameraScannerMode
 import com.giftvault.app.ui.components.GiftCardVisual
 import com.giftvault.app.ui.components.ReceiptsRow
 import com.giftvault.app.ui.components.TemplatePicker
@@ -61,6 +63,7 @@ fun AddCardScreen(
 
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pastedRawText by remember { mutableStateOf("") }
+    var showLiveCameraScanner by remember { mutableStateOf(false) }
 
     // Launcher for Gallery OCR Scan
     val galleryOcrLauncher = rememberLauncherForActivityResult(
@@ -161,11 +164,7 @@ fun AddCardScreen(
                         ) {
                             // Camera OCR button
                             FilledTonalButton(
-                                onClick = {
-                                    val uri = CameraUtils.createTempCameraUri(context)
-                                    tempCameraUri = uri
-                                    cameraOcrLauncher.launch(uri)
-                                },
+                                onClick = { showLiveCameraScanner = true },
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp)
@@ -518,6 +517,16 @@ fun AddCardScreen(
                         Text("Cancel")
                     }
                 }
+            )
+        }
+
+        // Live CameraX OCR Scanner
+        if (showLiveCameraScanner) {
+            CameraCardScannerDialog(
+                mode = CameraScannerMode.GIFT_CARD,
+                onDismiss = { showLiveCameraScanner = false },
+                onGiftCardTextDetected = { rawText -> viewModel.parseFromText(rawText) },
+                onPickImageFallback = { uri -> viewModel.parseFromImage(uri) }
             )
         }
 

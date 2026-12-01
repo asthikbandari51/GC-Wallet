@@ -1,6 +1,8 @@
 package com.giftvault.app.domain.model
 
 import androidx.compose.runtime.Immutable
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 @Immutable
 enum class BankCardType(val displayName: String) {
@@ -34,7 +36,9 @@ data class BankCard(
     val currentQuarterSpend: Double = 0.0,
     val customFinish: String = "DEFAULT",
     val badgeTag: String? = null,
-    val isDecoy: Boolean = false
+    val isDecoy: Boolean = false,
+    val statementDayOfMonth: Int? = null,
+    val dueDayOfMonth: Int? = null
 ) {
     val lastFourDigits: String
         get() = if (cardNumber.length >= 4) cardNumber.takeLast(4) else "••••"
@@ -62,4 +66,21 @@ data class BankCard(
 
     val quarterlyPercentage: Int
         get() = (quarterlyProgressFraction * 100).toInt()
+
+    val hasBillingCycle: Boolean
+        get() = dueDayOfMonth != null && dueDayOfMonth in 1..31
+
+    /**
+     * Computes days remaining until the next due date (0..31), or null if no due day is configured.
+     */
+    fun daysUntilDue(today: LocalDate = LocalDate.now()): Int? {
+        val due = dueDayOfMonth?.takeIf { it in 1..31 } ?: return null
+        val clampedCurrent = due.coerceAtMost(today.lengthOfMonth())
+        var nextDue = today.withDayOfMonth(clampedCurrent)
+        if (nextDue.isBefore(today)) {
+            val nextMonth = today.plusMonths(1)
+            nextDue = nextMonth.withDayOfMonth(due.coerceAtMost(nextMonth.lengthOfMonth()))
+        }
+        return ChronoUnit.DAYS.between(today, nextDue).toInt().coerceAtLeast(0)
+    }
 }

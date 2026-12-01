@@ -15,6 +15,8 @@ import javax.inject.Inject
 
 import com.giftvault.app.core.haptics.CardHapticProfile
 import com.giftvault.app.core.haptics.CardHapticsManager
+import com.giftvault.app.core.nfc.NfcReadCardResult
+import com.giftvault.app.core.parser.BankCardOcrResult
 import com.giftvault.app.core.theme.ThemeManager
 
 @Immutable
@@ -58,6 +60,8 @@ data class ManageBankCardsUiState(
     val isPrimaryInput: Boolean = false,
     val badgeTagInput: String = "",
     val customFinishInput: String = "DEFAULT",
+    val statementDayInput: String = "",
+    val dueDayInput: String = "",
     val isNfcScanning: Boolean = false,
     val revealedCardIds: Set<Long> = emptySet(),
     val revealedCvvCardIds: Set<Long> = emptySet(),
@@ -71,7 +75,7 @@ data class ManageBankCardsUiState(
 @HiltViewModel
 class ManageBankCardsViewModel @Inject constructor(
     private val bankCardRepository: BankCardRepository,
-    private val themeManager: ThemeManager,
+    val themeManager: ThemeManager,
     val hapticsManager: CardHapticsManager
 ) : ViewModel() {
 
@@ -192,6 +196,8 @@ class ManageBankCardsViewModel @Inject constructor(
                 isPrimaryInput = it.bankCards.isEmpty(),
                 badgeTagInput = "",
                 customFinishInput = "DEFAULT",
+                statementDayInput = "",
+                dueDayInput = "",
                 isNfcScanning = false,
                 errorMessage = null
             )
@@ -218,6 +224,8 @@ class ManageBankCardsViewModel @Inject constructor(
                 isPrimaryInput = card.isPrimary,
                 badgeTagInput = card.badgeTag ?: "",
                 customFinishInput = card.customFinish,
+                statementDayInput = card.statementDayOfMonth?.toString() ?: "",
+                dueDayInput = card.dueDayOfMonth?.toString() ?: "",
                 isNfcScanning = false,
                 errorMessage = null
             )
@@ -270,15 +278,65 @@ class ManageBankCardsViewModel @Inject constructor(
     fun onIsPrimaryChanged(value: Boolean) = _uiState.update { it.copy(isPrimaryInput = value) }
     fun onBadgeTagChanged(value: String) = _uiState.update { it.copy(badgeTagInput = value) }
     fun onCustomFinishChanged(value: String) = _uiState.update { it.copy(customFinishInput = value) }
+    fun onStatementDayChanged(value: String) {
+        val clean = value.filter { it.isDigit() }.take(2)
+        _uiState.update { it.copy(statementDayInput = clean) }
+    }
+    fun onDueDayChanged(value: String) {
+        val clean = value.filter { it.isDigit() }.take(2)
+        _uiState.update { it.copy(dueDayInput = clean) }
+    }
     fun setNfcScanning(scanning: Boolean) = _uiState.update { it.copy(isNfcScanning = scanning) }
 
-    fun applyNfcMetadata(cardNumber: String, expiryMonth: String, expiryYear: String, network: CardNetwork) {
-        _uiState.update {
-            it.copy(
-                cardNumberInput = cardNumber,
-                expiryMonthInput = expiryMonth,
-                expiryYearInput = expiryYear,
-                networkInput = network
+    fun applyNfcMetadata(result: NfcReadCardResult) {
+        _uiState.update { state ->
+            val digits = result.pan.filter { it.isDigit() }
+            val defaultTier = CardTier.getTiersForNetwork(result.network).firstOrNull() ?: state.tierInput
+            val suggestedNickname = state.nicknameInput.ifBlank {
+                result.applicationLabel.takeIf { it.isNotBlank() } ?: "${result.network.displayName} Card"
+            }
+            state.copy(
+                cardNumberInput = digits.ifBlank { state.cardNumberInput },
+                expiryMonthInput = result.expiryMonth.ifBlank { state.expiryMonthInput },
+                expiryYearInput = result.expiryYear.ifBlank { state.expiryYearInput },
+                networkInput = result.network,
+                tierInput = if (state.networkInput != result.network) defaultTier else state.tierInput,
+                cardholderNameInput = if (state.cardholderNameInput.isBlank() && result.cardholderName.isNotBlank()) {
+                    result.cardholderName
+                } else state.cardholderNameInput,
+                nicknameInput = suggestedNickname,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun applyOcrMetadata(result: BankCardOcrResult) {
+        _uiState.update { state ->
+            val net = result.network ?: state.networkInput
+            val defaultTier = CardTier.getTiersForNetwork(net).firstOrNull() ?: state.tierInput
+            val bank = result.bankName.ifBlank { state.bankNameInput }
+            val suggestedNick = state.nicknameInput.ifBlank {
+                listOf(bank, net.displayName).filter { it.isNotBlank() }.joinToString(" ")
+            }
+            state.copy(
+                cardNumberInput = result.cardNumber.ifBlank { state.cardNumberInput },
+                expiryMonthInput = result.expiryMonth.ifBlank { state.expiryMonthInput },
+                expiryYearInput = result.expiryYear.ifBlank { state.expiryYearInput },
+                bankNameInput = bank,
+                networkInput = net,
+                tierInput = if (state.networkInput != net) defaultTier else state.tierInput,
+                cardholderNameInput = if (result.cardholderName.isNotBlank()) result.cardholderName else state.cardholderNameInput,
+                nicknameInput = suggestedNick,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun addQuickSpend(card: BankCard, amountDelta: Double) {
+        if (amountDelta <= 0.0) return
+        viewModelScope.launch {
+            bankCardRepository.updateBankCard(
+                card.copy(currentQuarterSpend = (card.currentQuarterSpend + amountDelta).coerceAtLeast(0.0))
             )
         }
     }
@@ -322,6 +380,9 @@ class ManageBankCardsViewModel @Inject constructor(
         val target = state.spendTargetInput.toDoubleOrNull() ?: 0.0
         val currentSpend = state.currentSpendInput.toDoubleOrNull() ?: 0.0
 
+        val stmtDay = state.statementDayInput.toIntOrNull()?.takeIf { it in 1..31 }
+        val dueDay = state.dueDayInput.toIntOrNull()?.takeIf { it in 1..31 }
+
         val bankCard = BankCard(
             id = state.editingCard?.id ?: 0L,
             cardNickname = state.nicknameInput.trim(),
@@ -339,7 +400,9 @@ class ManageBankCardsViewModel @Inject constructor(
             currentQuarterSpend = currentSpend,
             customFinish = state.customFinishInput,
             badgeTag = state.badgeTagInput.ifBlank { null },
-            isDecoy = themeManager.isDecoyMode.value
+            isDecoy = themeManager.isDecoyMode.value,
+            statementDayOfMonth = stmtDay,
+            dueDayOfMonth = dueDay
         )
 
         viewModelScope.launch {

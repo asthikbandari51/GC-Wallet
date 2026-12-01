@@ -1,6 +1,11 @@
 package com.giftvault.app.ui.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,10 +60,13 @@ fun GiftVaultBottomNavBar(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-
     val showBottomBar = items.any { it.route == currentDestination?.route }
 
     if (showBottomBar) {
+        val selectedIndex = items.indexOfFirst { item ->
+            currentDestination?.hierarchy?.any { it.route == item.route } == true
+        }.coerceAtLeast(0)
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -69,84 +77,109 @@ fun GiftVaultBottomNavBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp),
-                shape = RoundedCornerShape(28.dp),
-                elevation = 8.dp,
+                shape = RoundedCornerShape(30.dp),
+                elevation = 10.dp,
                 surfaceBrush = Brush.verticalGradient(
                     colors = listOf(
-                        if (tokens.isDark) Color(0xF0181D3E) else Color(0xFAF8FAFC),
-                        if (tokens.isDark) Color(0xF010142D) else Color(0xF2F1F5F9)
+                        if (tokens.isDark) Color(0xF2181E40) else Color(0xFAF8FAFC),
+                        if (tokens.isDark) Color(0xF210142D) else Color(0xF2F1F5F9)
                     )
                 ),
                 borderBrush = tokens.borderGradient,
-                borderWidth = 1.2.dp,
+                borderWidth = 1.1.dp,
                 tokens = tokens
             ) {
-                Row(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
                 ) {
-                    items.forEach { item ->
-                        val isSelected = currentDestination?.hierarchy?.any { it.route == item.route } == true
+                    val itemWidth = maxWidth / items.size
+                    val pillOffset by animateDpAsState(
+                        targetValue = itemWidth * selectedIndex,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "dock_sliding_pill"
+                    )
 
-                        val scale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.05f else 1.0f,
-                            animationSpec = LiquidGlassTokens.SpringTactile,
-                            label = "nav_item_scale"
-                        )
+                    // Fluid iOS / ColorOS Sliding Frosted Active Capsule
+                    Box(
+                        modifier = Modifier
+                            .offset(x = pillOffset)
+                            .width(itemWidth)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                if (tokens.isDark) Color(0x368B80F9) else Color(0x24584BF6)
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = tokens.activeBorderGradient,
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                    )
 
-                        val activeBgColor = if (isSelected) {
-                            if (tokens.isDark) Color(0x338B80F9) else Color(0x26584BF6)
-                        } else Color.Transparent
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEachIndexed { idx, item ->
+                            val isSelected = idx == selectedIndex
+                            val scale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.07f else 0.96f,
+                                animationSpec = LiquidGlassTokens.SpringTactile,
+                                label = "nav_item_scale"
+                            )
+                            val tint by animateColorAsState(
+                                targetValue = if (isSelected) tokens.primaryAccent else tokens.textTertiary,
+                                animationSpec = tween(200),
+                                label = "nav_item_tint"
+                            )
 
-                        val activeBorderBrush = if (isSelected) tokens.activeBorderGradient else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .scale(scale)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(activeBgColor)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(1.dp, activeBorderBrush, RoundedCornerShape(20.dp))
-                                    } else Modifier
-                                )
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    navController.navigate(item.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .scale(scale)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (!isSelected) {
+                                            navController.navigate(item.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = if (isSelected) tokens.primaryAccent else tokens.textTertiary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = item.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) tokens.primaryAccent else tokens.textTertiary,
-                                    maxLines = 1
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.label,
+                                        tint = tint,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = item.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = tint,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
