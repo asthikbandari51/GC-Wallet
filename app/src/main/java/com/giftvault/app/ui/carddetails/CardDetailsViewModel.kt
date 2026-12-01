@@ -6,6 +6,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.giftvault.app.core.haptics.CardHapticProfile
+import com.giftvault.app.core.haptics.CardHapticsManager
 import com.giftvault.app.core.receipts.ReceiptStorageManager
 import com.giftvault.app.core.security.BiometricAuthManager
 import com.giftvault.app.data.repository.BankCardRepository
@@ -33,6 +35,7 @@ data class CardDetailsUiState(
     val receipts: List<Receipt> = emptyList(),
     val isRevealed: Boolean = false,
     val isPrivacyMode: Boolean = false,
+    val isForensicsLockoutActive: Boolean = false,
     val isLoading: Boolean = true,
     val isProcessingReceipt: Boolean = false,
     val showDeleteConfirmation: Boolean = false,
@@ -57,7 +60,8 @@ class CardDetailsViewModel @Inject constructor(
     private val receiptStorageManager: ReceiptStorageManager,
     private val updateBalanceUseCase: UpdateBalanceUseCase,
     private val biometricAuthManager: BiometricAuthManager,
-    val themeManager: ThemeManager
+    val themeManager: ThemeManager,
+    val hapticsManager: CardHapticsManager
 ) : ViewModel() {
 
     val cardId: String = savedStateHandle.get<String>("cardId") ?: ""
@@ -71,8 +75,9 @@ class CardDetailsViewModel @Inject constructor(
                 cardRepository.getCardById(cardId),
                 transactionRepository.getTransactionsForCard(cardId),
                 receiptRepository.getReceiptsForCard(cardId),
-                themeManager.isPrivacyModeEnabled
-            ) { card, transactions, receipts, isPrivacy ->
+                themeManager.isPrivacyModeEnabled,
+                themeManager.isForensicsLockoutTriggered
+            ) { card, transactions, receipts, isPrivacy, isForensics ->
                 val linkedBank = if (card?.linkedCardId != null) {
                     bankCardRepository.getBankCardById(card.linkedCardId)
                 } else null
@@ -83,6 +88,7 @@ class CardDetailsViewModel @Inject constructor(
                     transactions = transactions,
                     receipts = receipts,
                     isPrivacyMode = isPrivacy,
+                    isForensicsLockoutActive = isForensics,
                     isLoading = false
                 )
             }.catch { e ->
@@ -95,6 +101,8 @@ class CardDetailsViewModel @Inject constructor(
                         transactions = stateUpdate.transactions,
                         receipts = stateUpdate.receipts,
                         isPrivacyMode = stateUpdate.isPrivacyMode,
+                        isForensicsLockoutActive = stateUpdate.isForensicsLockoutActive,
+                        isRevealed = if (stateUpdate.isForensicsLockoutActive) false else currentState.isRevealed,
                         isLoading = stateUpdate.isLoading,
                         error = stateUpdate.error
                     )

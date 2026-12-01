@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -56,6 +57,8 @@ fun CashierPresentationDialog(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var isCopied by remember { mutableStateOf(false) }
+    var selectedSymbology by remember { mutableStateOf(BarcodeSymbology.CODE_128) }
+    var laserBeatEnabled by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -174,37 +177,87 @@ fun CashierPresentationDialog(
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Scan Label with Laser Icon
+                        // Scan Label with Laser-Beat Toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFFF1F5F9))
-                                .padding(vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Color(0xFF475569), modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "SCAN CODE AT REGISTER",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.5.sp,
-                                color = Color(0xFF334155),
-                                fontSize = 10.sp
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Color(0xFF475569), modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "SCAN CODE AT REGISTER",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.2.sp,
+                                    color = Color(0xFF334155),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (laserBeatEnabled) Color(0xFFF59E0B) else Color(0xFFE2E8F0),
+                                modifier = Modifier.clickable { laserBeatEnabled = !laserBeatEnabled }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = if (laserBeatEnabled) Color.White else Color(0xFF334155), modifier = Modifier.size(12.dp))
+                                    Spacer(Modifier.width(2.dp))
+                                    Text(
+                                        if (laserBeatEnabled) "LASER-BEAT ON" else "Laser-Beat",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (laserBeatEnabled) Color.White else Color(0xFF334155)
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(Modifier.height(10.dp))
 
-                        // High-Contrast Code 128 Barcode Canvas (Crisp Solid Black on White)
-                        Code128BarcodeCanvas(
+                        // Dynamic ZXing Barcode Canvas with optional OLED Laser-Beat micro-oscillation
+                        DynamicBarcodeCanvas(
                             code = card.cardNumber,
+                            symbology = selectedSymbology,
+                            laserBeatMode = laserBeatEnabled,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(85.dp)
+                                .height(if (selectedSymbology.is2D) 130.dp else 85.dp)
                         )
+
+                        Spacer(Modifier.height(6.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            BarcodeSymbology.entries.forEach { sym ->
+                                val active = sym == selectedSymbology
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) Color(0xFF0F172A) else Color(0xFFF1F5F9),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedSymbology = sym }
+                                ) {
+                                    Text(
+                                        text = sym.displayName,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else Color(0xFF475569),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(Modifier.height(8.dp))
 

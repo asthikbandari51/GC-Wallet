@@ -120,34 +120,80 @@ class BackupManager @Inject constructor(
         json.encodeToString(backupData).toByteArray(StandardCharsets.UTF_8)
     }
 
+    suspend fun createEncryptedBackupBytes(password: String): ByteArray = withContext(Dispatchers.IO) {
+        val jsonBytes = createBackupDataJsonBytes()
+        val salt = ByteArray(16)
+        SecureRandom().nextBytes(salt)
+        val iv = ByteArray(12)
+        SecureRandom().nextBytes(iv)
+
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = PBEKeySpec(password.toCharArray(), salt, 65536, 256)
+        val secretKey = SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+        val encryptedData = cipher.doFinal(jsonBytes)
+
+        java.io.ByteArrayOutputStream().use { baos ->
+            baos.write(salt)
+            baos.write(iv)
+            baos.write(encryptedData)
+            baos.toByteArray()
+        }
+    }
+
+    /**
+     * Encrypts the portable wallet using a raw 32-byte Master Key (used by Shamir 3-of-5 recovery).
+     * Wire format: [16-byte marker salt (0x53='S','H','A','M'...) ] + [12-byte IV] + [AES-GCM ciphertext]
+     */
+    suspend fun createEncryptedBackupBytesWithMasterKey(masterKey32: ByteArray): ByteArray = withContext(Dispatchers.IO) {
+        require(masterKey32.size == 32) { "Master key must be 256 bits (32 bytes)" }
+        val jsonBytes = createBackupDataJsonBytes()
+        val marker = ByteArray(16).apply {
+            SecureRandom().nextBytes(this)
+            this[0] = 0x53; this[1] = 0x48; this[2] = 0x4D; this[3] = 0x52 // SHMR
+        }
+        val iv = ByteArray(12).apply { SecureRandom().nextBytes(this) }
+        val secretKey = SecretKeySpec(masterKey32, "AES")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+        val encryptedData = cipher.doFinal(jsonBytes)
+
+        java.io.ByteArrayOutputStream().use { baos ->
+            baos.write(marker)
+            baos.write(iv)
+            baos.write(encryptedData)
+            baos.toByteArray()
+        }
+    }
+
     suspend fun exportBackup(password: String, destinationUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val backupData = buildPortableBackupData()
-            val jsonStr = json.encodeToString(backupData)
-            val jsonBytes = jsonStr.toByteArray(StandardCharsets.UTF_8)
-
-            val salt = ByteArray(16)
-            SecureRandom().nextBytes(salt)
-            val iv = ByteArray(12)
-            SecureRandom().nextBytes(iv)
-
-            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val spec = PBEKeySpec(password.toCharArray(), salt, 65536, 256)
-            val secretKey = SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
-
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
-            val encryptedData = cipher.doFinal(jsonBytes)
-
+            val payload = createEncryptedBackupBytes(password)
             val outputStream = context.contentResolver.openOutputStream(destinationUri)
                 ?: return@withContext Result.failure(Exception("Unable to open output stream"))
 
             outputStream.use { os ->
-                os.write(salt)
-                os.write(iv)
-                os.write(encryptedData)
+                os.write(payload)
             }
 
+            themeManager.markBackupCompleted()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun exportBackupWithMasterKey(masterKey32: ByteArray, destinationUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val payload = createEncryptedBackupBytesWithMasterKey(masterKey32)
+            val outputStream = context.contentResolver.openOutputStream(destinationUri)
+                ?: return@withContext Result.failure(Exception("Unable to open output stream"))
+
+            outputStream.use { os ->
+                os.write(payload)
+            }
             themeManager.markBackupCompleted()
             Result.success(Unit)
         } catch (e: Exception) {

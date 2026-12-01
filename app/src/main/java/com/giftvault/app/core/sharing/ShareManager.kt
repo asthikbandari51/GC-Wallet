@@ -16,7 +16,10 @@ import javax.inject.Singleton
 
 enum class ShareMode {
     TRUSTED_UNMASKED,
-    VISUAL_CARD
+    VISUAL_CARD,
+    BURNER_QR,
+    BURNER_HTML,
+    ACOUSTIC_CHIRP
 }
 
 @Singleton
@@ -38,6 +41,11 @@ class ShareManager @Inject constructor(
     fun shareCard(card: GiftCard, mode: ShareMode = ShareMode.TRUSTED_UNMASKED) {
         if (mode == ShareMode.VISUAL_CARD) {
             shareAsCardImage(card)
+            return
+        }
+        if (mode == ShareMode.BURNER_HTML) {
+            val payload = BurnerCardManager.createBurnerPayload(card, resolveUserName())
+            BurnerCardManager.shareBurnerHtmlPass(context, payload)
             return
         }
 

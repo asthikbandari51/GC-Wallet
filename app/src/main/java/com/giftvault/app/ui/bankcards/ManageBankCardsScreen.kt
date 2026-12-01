@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.giftvault.app.core.haptics.CardHapticProfile
 import com.giftvault.app.core.nfc.NfcCardReader
 import com.giftvault.app.domain.model.BankCard
 import com.giftvault.app.domain.model.BankCardType
@@ -49,6 +50,7 @@ import com.giftvault.app.ui.components.glass.*
 @Composable
 fun ManageBankCardsScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToArXRay: () -> Unit = {},
     viewModel: ManageBankCardsViewModel = hiltViewModel(),
     tokens: LiquidGlassTokens = currentGlassTokens()
 ) {
@@ -120,6 +122,16 @@ fun ManageBankCardsScreen(
                     )
                 },
                 actions = {
+                    LiquidGlassIconButton(
+                        onClick = onNavigateToArXRay,
+                        icon = Icons.Rounded.ViewInAr,
+                        contentDescription = "AR Card X-Ray",
+                        size = 38.dp,
+                        iconSize = 20.dp,
+                        tint = Color(0xFF10B981),
+                        tokens = tokens,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
                     LiquidGlassIconButton(
                         onClick = { viewModel.openAddDialog() },
                         icon = Icons.Rounded.Add,
@@ -272,13 +284,27 @@ fun ManageBankCardsScreen(
                         val isCvvRevealed = uiState.revealedCvvCardIds.contains(card.id)
                         LiquidBankCardItem(
                             card = card,
-                            isRevealed = isRevealed,
-                            isCvvRevealed = isCvvRevealed,
-                            isPrivacyMode = uiState.isPrivacyMode,
+                            isRevealed = if (uiState.isForensicsLockoutActive) false else isRevealed,
+                            isCvvRevealed = if (uiState.isForensicsLockoutActive) false else isCvvRevealed,
+                            isPrivacyMode = uiState.isPrivacyMode || uiState.isForensicsLockoutActive,
                             hideBankCardCvv = uiState.hideBankCardCvv,
                             requireAuthForCvv = uiState.requireAuthForCvv,
-                            onToggleReveal = { viewModel.toggleCardDetailsReveal(card.id) },
-                            onToggleCvvReveal = { viewModel.toggleCvvReveal(card.id) },
+                            onToggleReveal = {
+                                if (uiState.isForensicsLockoutActive) {
+                                    Toast.makeText(context, "Locked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    viewModel.hapticsManager.performCardHaptic(CardHapticProfile.METAL_THUD)
+                                    viewModel.toggleCardDetailsReveal(card.id)
+                                }
+                            },
+                            onToggleCvvReveal = {
+                                if (uiState.isForensicsLockoutActive) {
+                                    Toast.makeText(context, "Locked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    viewModel.hapticsManager.performCardHaptic(CardHapticProfile.METAL_THUD)
+                                    viewModel.toggleCvvReveal(card.id)
+                                }
+                            },
                             onEdit = { viewModel.openEditDialog(card) },
                             onDelete = { viewModel.deleteBankCard(card.id) },
                             onSetPrimary = { viewModel.setAsPrimary(card.id) },
@@ -556,7 +582,14 @@ private fun LiquidBankCardItem(
                 modifier = Modifier.fillMaxWidth(),
                 tokens = tokens
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CardPatinaFrostOverlay(
+                        iridescenceStrength = if (card.isPrimary || card.currentQuarterSpend > 0) 0.75f else 0.25f,
+                        cornerRadius = 18.dp,
+                        showFrostPill = false,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Column(modifier = Modifier.padding(16.dp)) {
                     // Card Number & 1-Tap Copy
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -660,6 +693,7 @@ private fun LiquidBankCardItem(
                         }
                     }
                 }
+            }
             }
 
             // Spend Milestone Tracker: ONLY SHOW IF CARD HAS SPEND TARGET > 0

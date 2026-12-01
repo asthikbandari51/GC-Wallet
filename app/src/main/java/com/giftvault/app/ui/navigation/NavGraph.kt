@@ -1,5 +1,6 @@
 package com.giftvault.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -10,6 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.giftvault.app.ui.activity.ActivityScreen
 import com.giftvault.app.ui.addcard.AddCardStepperScreen
+import com.giftvault.app.ui.ar.ArCardXRayScreen
 import com.giftvault.app.ui.backup.BackupScreen
 import com.giftvault.app.ui.bankcards.ManageBankCardsScreen
 import com.giftvault.app.ui.carddetails.CardDetailsScreen
@@ -18,7 +20,9 @@ import com.giftvault.app.ui.home.HomeScreen
 import com.giftvault.app.ui.receipts.ReceiptsScreen
 import com.giftvault.app.ui.reminders.RemindersScreen
 import com.giftvault.app.ui.rupay.RuPayRedeemScreen
+import com.giftvault.app.ui.rupay.TripMaximizerScreen
 import com.giftvault.app.ui.settings.SettingsScreen
+import com.giftvault.app.ui.transfer.AirGapTransferScreen
 import com.giftvault.app.ui.vault.VaultScreen
 
 enum class Screen(val route: String) {
@@ -32,13 +36,19 @@ enum class Screen(val route: String) {
     REMINDERS("reminders"),
     RECEIPTS("receipts"),
     ACTIVITY("activity"),
-    BACKUP("backup"),
+    BACKUP("backup?stegoUri={stegoUri}"),
+    AR_XRAY("ar_xray"),
+    AIR_GAP_TRANSFER("air_gap_transfer?tab={tab}"),
+    TRIP_MAXIMIZER("trip_maximizer"),
     SETTINGS("settings");
 
     companion object {
         fun cardDetailsRoute(cardId: String): String = "card_details/$cardId"
         fun addCardRoute(cardId: String? = null): String =
             if (cardId != null) "add_card?cardId=$cardId" else "add_card"
+        fun backupRoute(stegoUri: String? = null): String =
+            if (stegoUri != null) "backup?stegoUri=${Uri.encode(stegoUri)}" else "backup"
+        fun airGapRoute(tab: Int = 0): String = "air_gap_transfer?tab=$tab"
     }
 }
 
@@ -74,6 +84,12 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 },
                 onNavigateToRuPayRedeem = {
                     navController.navigate(Screen.RUPAY_REDEEM.route)
+                },
+                onNavigateToTripMaximizer = {
+                    navController.navigate(Screen.TRIP_MAXIMIZER.route)
+                },
+                onNavigateToAirGap = {
+                    navController.navigate(Screen.airGapRoute(0))
                 }
             )
         }
@@ -84,6 +100,9 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 },
                 onNavigateToAddCard = {
                     navController.navigate(Screen.addCardRoute())
+                },
+                onNavigateToAirGap = { tab ->
+                    navController.navigate(Screen.airGapRoute(tab))
                 }
             )
         }
@@ -112,7 +131,8 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
         }
         composable(Screen.MANAGE_BANK_CARDS.route) {
             ManageBankCardsScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToArXRay = { navController.navigate(Screen.AR_XRAY.route) }
             )
         }
         composable(Screen.RUPAY_REDEEM.route) {
@@ -150,18 +170,65 @@ fun GiftVaultNavGraph(navController: NavHostController, modifier: Modifier = Mod
                 onNavigateBack = { navController.popBackStack() }
             )
         }
-        composable(Screen.BACKUP.route) {
+        composable(
+            route = Screen.BACKUP.route,
+            arguments = listOf(
+                navArgument("stegoUri") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            val stegoUriStr = backStackEntry.arguments?.getString("stegoUri")
             BackupScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAirGap = { tab -> navController.navigate(Screen.airGapRoute(tab)) },
+                initialStegoUri = stegoUriStr?.let { Uri.parse(it) }
+            )
+        }
+        composable(Screen.AR_XRAY.route) {
+            ArCardXRayScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToManageCards = {
+                    navController.popBackStack()
+                    navController.navigate(Screen.MANAGE_BANK_CARDS.route)
+                }
+            )
+        }
+        composable(
+            route = Screen.AIR_GAP_TRANSFER.route,
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                }
+            )
+        ) { backStackEntry ->
+            val tabIdx = backStackEntry.arguments?.getInt("tab") ?: 0
+            AirGapTransferScreen(
+                onNavigateBack = { navController.popBackStack() },
+                initialTabIndex = tabIdx
+            )
+        }
+        composable(Screen.TRIP_MAXIMIZER.route) {
+            TripMaximizerScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToCardDetails = { cardId ->
+                    navController.navigate(Screen.cardDetailsRoute(cardId))
+                }
             )
         }
         composable(Screen.SETTINGS.route) {
             SettingsScreen(
-                onNavigateToBackup = { navController.navigate(Screen.BACKUP.route) },
+                onNavigateToBackup = { navController.navigate(Screen.backupRoute()) },
                 onNavigateToReminders = { navController.navigate(Screen.REMINDERS.route) },
                 onNavigateToManageCards = { navController.navigate(Screen.MANAGE_BANK_CARDS.route) },
                 onNavigateToRuPayRedeem = { navController.navigate(Screen.RUPAY_REDEEM.route) },
                 onNavigateToClaims = { navController.navigate(Screen.TRUZTEE_CLAIMS.route) },
+                onNavigateToArXRay = { navController.navigate(Screen.AR_XRAY.route) },
+                onNavigateToAirGap = { navController.navigate(Screen.airGapRoute(0)) },
+                onNavigateToTripMaximizer = { navController.navigate(Screen.TRIP_MAXIMIZER.route) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }

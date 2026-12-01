@@ -207,4 +207,93 @@ class ThemeManager @Inject constructor(
         prefs.edit().putBoolean("require_auth_for_cvv", require).apply()
         _requireAuthForCvv.value = require
     }
+
+    // ── v9.3.0 Sovereign Defense, Sensors & Tactile Haptics ──
+
+    private val _isSnatchProtectionEnabled = MutableStateFlow(prefs.getBoolean("snatch_protection_enabled", false))
+    val isSnatchProtectionEnabled: StateFlow<Boolean> = _isSnatchProtectionEnabled.asStateFlow()
+
+    private val _snatchSensitivity = MutableStateFlow(prefs.getString("snatch_sensitivity", "NORMAL") ?: "NORMAL")
+    val snatchSensitivity: StateFlow<String> = _snatchSensitivity.asStateFlow()
+
+    private val _isUsbForensicsLockoutEnabled = MutableStateFlow(prefs.getBoolean("usb_forensics_lockout_enabled", false))
+    val isUsbForensicsLockoutEnabled: StateFlow<Boolean> = _isUsbForensicsLockoutEnabled.asStateFlow()
+
+    private val _isForensicsLockoutTriggered = MutableStateFlow(false)
+    val isForensicsLockoutTriggered: StateFlow<Boolean> = _isForensicsLockoutTriggered.asStateFlow()
+
+    private val _isStoreProximityEnabled = MutableStateFlow(prefs.getBoolean("store_proximity_enabled", false))
+    val isStoreProximityEnabled: StateFlow<Boolean> = _isStoreProximityEnabled.asStateFlow()
+
+    private val _isCardHapticsEnabled = MutableStateFlow(prefs.getBoolean("card_haptics_enabled", true))
+    val isCardHapticsEnabled: StateFlow<Boolean> = _isCardHapticsEnabled.asStateFlow()
+
+    private val _isLaserBeatDefault = MutableStateFlow(prefs.getBoolean("laser_beat_default", false))
+    val isLaserBeatDefault: StateFlow<Boolean> = _isLaserBeatDefault.asStateFlow()
+
+    private val _customMerchantSsids = MutableStateFlow<Set<String>>(
+        prefs.getStringSet("custom_merchant_ssids", emptySet()) ?: emptySet()
+    )
+    val customMerchantSsids: StateFlow<Set<String>> = _customMerchantSsids.asStateFlow()
+
+    fun setSnatchProtectionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("snatch_protection_enabled", enabled).apply()
+        _isSnatchProtectionEnabled.value = enabled
+    }
+
+    fun setSnatchSensitivity(level: String) {
+        prefs.edit().putString("snatch_sensitivity", level).apply()
+        _snatchSensitivity.value = level
+    }
+
+    fun setUsbForensicsLockoutEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("usb_forensics_lockout_enabled", enabled).apply()
+        _isUsbForensicsLockoutEnabled.value = enabled
+    }
+
+    fun setForensicsLockoutTriggered(active: Boolean) {
+        _isForensicsLockoutTriggered.value = active
+    }
+
+    fun setStoreProximityEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("store_proximity_enabled", enabled).apply()
+        _isStoreProximityEnabled.value = enabled
+    }
+
+    fun setCardHapticsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("card_haptics_enabled", enabled).apply()
+        _isCardHapticsEnabled.value = enabled
+    }
+
+    fun setLaserBeatDefault(enabled: Boolean) {
+        prefs.edit().putBoolean("laser_beat_default", enabled).apply()
+        _isLaserBeatDefault.value = enabled
+    }
+
+    fun setCounterShieldActive(active: Boolean) {
+        setSnatchProtectionEnabled(active)
+        setUsbForensicsLockoutEnabled(active)
+    }
+
+    fun addCustomMerchantSsid(ssidKeyword: String, merchantName: String) {
+        val cleanSsid = ssidKeyword.trim().lowercase()
+        val cleanMerchant = merchantName.trim()
+        if (cleanSsid.isBlank() || cleanMerchant.isBlank()) return
+        val updated = _customMerchantSsids.value.toMutableSet().apply {
+            add("$cleanSsid|$cleanMerchant")
+        }
+        prefs.edit().putStringSet("custom_merchant_ssids", updated).apply()
+        _customMerchantSsids.value = updated
+    }
+
+    fun isBurnerTokenBurned(tokenId: String): Boolean {
+        val set = prefs.getStringSet("burned_card_ids", emptySet()) ?: emptySet()
+        return set.contains(tokenId)
+    }
+
+    fun markBurnerTokenBurned(tokenId: String) {
+        val current = (prefs.getStringSet("burned_card_ids", emptySet()) ?: emptySet()).toMutableSet()
+        current.add(tokenId)
+        prefs.edit().putStringSet("burned_card_ids", current).apply()
+    }
 }

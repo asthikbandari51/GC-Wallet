@@ -44,6 +44,8 @@ fun HomeScreen(
     onNavigateToVault: () -> Unit,
     onNavigateToManageCards: () -> Unit = {},
     onNavigateToRuPayRedeem: () -> Unit = {},
+    onNavigateToTripMaximizer: () -> Unit = {},
+    onNavigateToAirGap: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     tokens: LiquidGlassTokens = currentGlassTokens()
 ) {
@@ -130,16 +132,97 @@ fun HomeScreen(
                             }
                         }
 
-                        // Privacy Masking Toggle Action
-                        LiquidGlassIconButton(
-                            onClick = { viewModel.togglePrivacyMode() },
-                            icon = if (uiState.isPrivacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Toggle Privacy Masking",
-                            size = 38.dp,
-                            iconSize = 18.dp,
-                            tint = if (uiState.isPrivacyMode) tokens.primaryAccent else tokens.textSecondary,
+                        // Counter Shield + Privacy Masking Toggle Actions
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LiquidGlassIconButton(
+                                onClick = { viewModel.toggleCounterShield() },
+                                icon = if (uiState.isCounterShieldActive) Icons.Rounded.GppGood else Icons.Rounded.Shield,
+                                contentDescription = "Toggle Counter Shield (Snatch + USB Defense)",
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                                tint = if (uiState.isCounterShieldActive) Color(0xFF10B981) else tokens.textSecondary,
+                                tokens = tokens
+                            )
+                            LiquidGlassIconButton(
+                                onClick = { viewModel.togglePrivacyMode() },
+                                icon = if (uiState.isPrivacyMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle Privacy Masking",
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                                tint = if (uiState.isPrivacyMode) tokens.primaryAccent else tokens.textSecondary,
+                                tokens = tokens
+                            )
+                        }
+                    }
+                }
+
+                // 1b. USB / ADB Forensics Shield Active Warning Banner
+                if (uiState.isForensicsLockoutActive) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0x22EF4444),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.UsbOff, contentDescription = null, tint = Color(0xFFEF4444))
+                                Text(
+                                    "USB / ADB Forensics Shield Active — All sensitive codes & CVVs masked.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFEF4444)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 1c. Zero-GPS Store Proximity Pill (Wi-Fi SSID / BLE Beacon Match)
+                uiState.storeProximityMatch?.let { storeMatch ->
+                    item {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(999.dp),
+                            elevation = 4.dp,
+                            borderBrush = tokens.activeBorderGradient,
+                            borderWidth = 1.2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    storeMatch.matchingVouchers.firstOrNull()?.let { onNavigateToCardDetails(it.id) }
+                                },
                             tokens = tokens
-                        )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.WifiFind, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Near ${storeMatch.merchantName}? (${storeMatch.signalType})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "${storeMatch.matchingVouchers.size} voucher(s) • ₹${storeMatch.totalVoucherBalance.toInt()} ready • Tap to open",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF10B981),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.dismissProximityBanner() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = tokens.textTertiary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -847,13 +930,42 @@ fun HomeScreen(
                     }
                 }
 
-                // 11. PNB Imperial RuPay Quarterly Perks Widget
+                // 11. PNB Imperial RuPay Quarterly Perks Widget & Quick Tools
                 if (uiState.rupayBenefitSummaries.isNotEmpty()) {
                     item {
                         PnbRupayPerksWidget(
                             summaries = uiState.rupayBenefitSummaries,
                             onOpenFullPerksModal = { showRupayPerksModal = true },
                             modifier = Modifier.padding(top = 4.dp),
+                            tokens = tokens
+                        )
+                    }
+                }
+
+                // 12. Sovereign Utilities Row (Trip Maximizer & Air-Gapped Transfer Hub)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LiquidGlassButton(
+                            onClick = onNavigateToTripMaximizer,
+                            text = "Trip Solver",
+                            icon = Icons.Rounded.FlightTakeoff,
+                            style = GlassButtonStyle.SECONDARY,
+                            height = 46.dp,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                            tokens = tokens
+                        )
+                        LiquidGlassButton(
+                            onClick = onNavigateToAirGap,
+                            text = "Air-Gap Hub",
+                            icon = Icons.Rounded.QrCode2,
+                            style = GlassButtonStyle.SECONDARY,
+                            height = 46.dp,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
                             tokens = tokens
                         )
                     }

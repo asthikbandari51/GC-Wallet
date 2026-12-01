@@ -53,6 +53,10 @@ coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version = "16.0.0" }
 zxing = { group = "com.google.zxing", name = "core", version = "3.5.3" }
+camera-core = { group = "androidx.camera", name = "camera-core", version = "1.4.0" }
+camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version = "1.4.0" }
+camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version = "1.4.0" }
+camera-view = { group = "androidx.camera", name = "camera-view", version = "1.4.0" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 junit-ext = { group = "androidx.test.ext", name = "junit", version.ref = "junitExt" }

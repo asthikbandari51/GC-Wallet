@@ -32,8 +32,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.giftvault.app.core.haptics.CardHapticProfile
+import com.giftvault.app.core.sharing.BurnerCardManager
+import com.giftvault.app.core.sharing.BurnerCardPayload
 import com.giftvault.app.core.sharing.ShareManager
 import com.giftvault.app.core.sharing.ShareMode
+import com.giftvault.app.core.transfer.AcousticChirpEngine
+import com.giftvault.app.core.transfer.ChirpVoucherPayload
+import kotlinx.coroutines.launch
 import com.giftvault.app.domain.model.BankCard
 import com.giftvault.app.domain.model.CardStatus
 import com.giftvault.app.domain.model.GiftCard
@@ -62,6 +68,9 @@ fun CardDetailsScreen(
     val shareManager = remember(viewModel.themeManager) { ShareManager(context, viewModel.themeManager) }
 
     var showShareSheet by remember { mutableStateOf(false) }
+    var burnerQrDialogData by remember { mutableStateOf<Pair<BurnerCardPayload, String>?>(null) }
+    var showChirpBeamDialog by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(uiState.isDeleted) {
         if (uiState.isDeleted) {
@@ -181,21 +190,64 @@ fun CardDetailsScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (uiState.isForensicsLockoutActive) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0x22EF4444),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.UsbOff, contentDescription = null, tint = Color(0xFFEF4444))
+                                Text(
+                                    "USB / ADB Forensics Shield Active — Card code, PIN, and barcode masked until USB/ADB disconnects.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFEF4444),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
                 item {
                     HeroCardSection(
                         card = card,
                         receiptCount = uiState.receipts.size,
-                        isRevealed = uiState.isRevealed,
-                        isPrivacyMode = uiState.isPrivacyMode,
+                        isRevealed = if (uiState.isForensicsLockoutActive) false else uiState.isRevealed,
+                        isPrivacyMode = uiState.isPrivacyMode || uiState.isForensicsLockoutActive,
                         onRequestReveal = {
-                            viewModel.toggleReveal(context as? FragmentActivity)
+                            if (uiState.isForensicsLockoutActive) {
+                                Toast.makeText(context, "Locked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.hapticsManager.performCardHaptic(CardHapticProfile.PAPER_SNAP)
+                                viewModel.toggleReveal(context as? FragmentActivity)
+                            }
                         },
-                        onShowCashier = { viewModel.showCashierDialog() },
+                        onShowCashier = {
+                            if (uiState.isForensicsLockoutActive) {
+                                Toast.makeText(context, "Cashier deck locked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.hapticsManager.performCardHaptic(CardHapticProfile.GLASS_CLINK)
+                                viewModel.showCashierDialog()
+                            }
+                        },
                         onReceiptClick = { viewModel.onReceiptButtonClicked() },
-                        onShare = { showShareSheet = true },
+                        onShare = {
+                            viewModel.hapticsManager.performCardHaptic(CardHapticProfile.GLASS_CLINK)
+                            showShareSheet = true
+                        },
                         onCopy = {
-                            clipboardManager.setText(AnnotatedString(card.cardNumber))
-                            Toast.makeText(context, "Card number copied to clipboard", Toast.LENGTH_SHORT).show()
+                            if (uiState.isForensicsLockoutActive) {
+                                Toast.makeText(context, "Copy blocked by USB/ADB Forensics Shield", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.hapticsManager.performCardHaptic(CardHapticProfile.PAPER_SNAP)
+                                clipboardManager.setText(AnnotatedString(card.cardNumber))
+                                Toast.makeText(context, "Card number copied to clipboard", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 }
@@ -349,9 +401,94 @@ fun CardDetailsScreen(
                 card = uiState.card!!,
                 onDismiss = { showShareSheet = false },
                 onSelectShareMode = { mode ->
-                    shareManager.shareCard(uiState.card!!, mode)
+                    val currentCard = uiState.card!!
+                    when (mode) {
+                        ShareMode.BURNER_QR -> {
+                            val sharer = viewModel.themeManager.userName.value?.takeIf { it.isNotBlank() } ?: "User"
+                            val payload = BurnerCardManager.createBurnerPayload(currentCard, sharer)
+                            val tokenStr = BurnerCardManager.encodeBurnerToken(payload)
+                            burnerQrDialogData = payload to tokenStr
+                        }
+                        ShareMode.ACOUSTIC_CHIRP -> {
+                            showChirpBeamDialog = true
+                        }
+                        else -> shareManager.shareCard(currentCard, mode)
+                    }
                 }
             )
+        }
+
+        burnerQrDialogData?.let { (payload, tokenStr) ->
+            com.giftvault.app.ui.components.BurnerQrShareDialog(
+                payload = payload,
+                tokenString = tokenStr,
+                onDismiss = { burnerQrDialogData = null },
+                tokens = tokens
+            )
+        }
+
+        if (showChirpBeamDialog && uiState.card != null) {
+            val currentCard = uiState.card!!
+            var ultrasonic by remember { mutableStateOf(true) }
+            var isBeaming by remember { mutableStateOf(false) }
+
+            LiquidGlassDialog(
+                onDismissRequest = { if (!isBeaming) showChirpBeamDialog = false },
+                title = "Acoustic Chirp Beam",
+                tokens = tokens,
+                confirmButton = {
+                    LiquidGlassButton(
+                        onClick = {
+                            if (!isBeaming) {
+                                isBeaming = true
+                                coroutineScope.launch {
+                                    AcousticChirpEngine.playChirp(
+                                        ChirpVoucherPayload(
+                                            m = currentCard.merchantName,
+                                            c = currentCard.cardNumber,
+                                            p = currentCard.pin,
+                                            b = currentCard.balance,
+                                            e = currentCard.expiryDate?.toString()
+                                        ),
+                                        ultrasonic = ultrasonic
+                                    )
+                                    isBeaming = false
+                                    Toast.makeText(context, "Chirp beamed!", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        text = if (isBeaming) "Beaming Audio..." else "Beam Voucher",
+                        icon = Icons.Rounded.GraphicEq,
+                        style = GlassButtonStyle.PRIMARY,
+                        enabled = !isBeaming,
+                        tokens = tokens
+                    )
+                },
+                dismissButton = {
+                    LiquidGlassButton(
+                        onClick = { showChirpBeamDialog = false },
+                        text = "Close",
+                        style = GlassButtonStyle.SUBTLE,
+                        tokens = tokens
+                    )
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Plays an offline FSK audio chirp encoding '${currentCard.merchantName}' (${currentCard.cardNumber}). Tell your friend to tap Air-Gap -> Audio Chirp RX.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Ultrasonic Band (~18 kHz)", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
+                        Switch(checked = ultrasonic, onCheckedChange = { ultrasonic = it })
+                    }
+                }
+            }
         }
 
         // Archive Card Confirmation Dialog

@@ -15,11 +15,34 @@
 
 Download the latest ready-to-install Android APK directly from GitHub Releases:
 
-👉 **[Download Latest GiftVault APK (v9.2.0)](https://github.com/asthikbandari51/GC-Wallet/releases/latest)**
+👉 **[Download Latest GiftVault APK (v9.3.0)](https://github.com/asthikbandari51/GC-Wallet/releases/latest)**
 
 ---
 
-## 🌟 Key Features
+## 🌟 Key Features (v9.3.0 Sovereign Air-Gap, AR & Paranoid Defense Edition)
+
+### 📡 1. Air-Gapped & Steganographic Transfers
+- **Custom Gallery Photo Steganography + Share-Sheet Extract**: Hide your AES-256-GCM encrypted wallet inside any photo in your Android Gallery (PNG LSB encoding); sharing a stego PNG back to GiftVault Pro auto-detects the `GVST` header and launches the password restore modal.
+- **Animated QR "Fountain Code" Streaming**: Luby Transform (LT) rateless erasure-coded QR stream transfers your entire encrypted wallet across two phones with zero Wi-Fi, Bluetooth, USB, or NFC—recovering cleanly from dropped frames or screen glare via Belief Propagation decoding.
+- **Ultrasonic / Acoustic "Chirp" Voucher Beaming**: Shares a single voucher code & PIN offline via a 2–3 second Frequency-Shift Keying (FSK) audio chirp (`AudioTrack` -> `AudioRecord` Goertzel demodulation) with both Near-Ultrasonic (~18 kHz) and Audible bands.
+- **Shamir's Secret Sharing ("3-of-5 Paper Shards")**: Pure `GF(256)` `(3,5)` threshold cryptography splits your 256-bit Master Backup Key into 5 printable QR shards (plus printable A4 PNG sheet exporter). Any 3 shards unlock your wallet offline while 1–2 shards leak mathematically zero information.
+
+### 🔭 2. Live AR & Physical-World Sensor Magic
+- **"AR Card X-Ray" Viewfinder**: Real-time CameraX + on-device ML Kit Text Recognition anchors floating Liquid Glass HUD badges directly over physical bank cards on a table—displaying remaining RuPay lounge visits, perks secured, and spend progress rings.
+- **Passive Wi-Fi SSID / BLE Beacon Store Trigger (Zero-GPS)**: Matches nearby retail SSIDs and BLE beacons (`neverForLocation`) against an offline merchant dictionary + custom rules to pop up a subtle store voucher pill when you walk in.
+- **OLED "Laser-Beat" Mode**: Experimental checkout barcode mode on `BarcodeDialog` & `CashierPresentationDialog` using 24 Hz micro-oscillation to break static OLED reflection for stubborn 1D red-laser POS barcode scanners.
+
+### 🛡️ 3. Paranoid Anti-Theft & Hardware Triggers
+- **"Snatch-and-Run" Accelerometer Dead-Man Switch**: Monitors `Sensor.TYPE_LINEAR_ACCELERATION` for sudden jerk + sprint signatures—instantly locking the vault, purging decrypted RAM caches, and clearing the clipboard.
+- **USB / ADB Forensics Lockout**: Detects `ADB_ENABLED` or active USB data hosts and masks all card numbers, CVVs, PINs, and barcodes until disconnected (paired with a 1-tap **Counter Shield** toggle on Home).
+- **Time-Bombed "Burner" Share Cards**: Dual delivery via GiftVault-to-GiftVault self-destructing `GVBURN1:` QR/token AND standalone offline `.html` passes that permanently blur/shred after 1 view or 15 minutes.
+
+### ✨ 4. Living Liquid Glass, Material Haptics & Trip Solver
+- **Custom Waveform "Card Material" Haptics**: Distinct tactile profiles (`METAL_THUD` for metal/RuPay cards, `PAPER_SNAP` for gift vouchers, `GLASS_CLINK` for Liquid Glass sheets).
+- **Card "Patina & Frost" Visual Aging**: Vouchers within 48 hours of expiry develop refractive ice-crystal edges; active/primary cards accumulate a gyroscope-reactive iridescent sheen.
+- **Offline "Trip & Perk Maximizer" Solver**: Multi-city itinerary & shopping constraint solver optimizing complimentary airport lounges, spa/golf quotas, and expiring voucher stacks offline.
+
+---
 
 ### 💎 1. iOS Liquid Glass Design System & Gyroscope Reflections
 - **120 FPS Fluid Rendering**: Bespoke Jetpack Compose glass surfaces with frosted translucent specular highlights, tactile spring physics (`SpringTactile`), and adaptive border gradients.

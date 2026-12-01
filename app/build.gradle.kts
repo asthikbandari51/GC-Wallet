@@ -15,8 +15,8 @@ android {
         applicationId = "com.giftvault.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 90200
-        versionName = "9.2.0"
+        versionCode = 90300
+        versionName = "9.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -88,6 +88,10 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.zxing)
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
 
 
     testImplementation(libs.junit)

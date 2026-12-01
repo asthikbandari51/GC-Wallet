@@ -50,6 +50,7 @@ import com.giftvault.app.ui.components.glass.*
 fun VaultScreen(
     onNavigateToCardDetails: (String) -> Unit,
     onNavigateToAddCard: () -> Unit,
+    onNavigateToAirGap: (Int) -> Unit = {},
     viewModel: VaultViewModel = hiltViewModel(),
     tokens: LiquidGlassTokens = currentGlassTokens()
 ) {
@@ -95,6 +96,16 @@ fun VaultScreen(
                     }
                 },
                 actions = {
+                    LiquidGlassIconButton(
+                        onClick = { onNavigateToAirGap(2) },
+                        icon = Icons.Rounded.GraphicEq,
+                        contentDescription = "Receive Acoustic Chirp",
+                        size = 38.dp,
+                        iconSize = 20.dp,
+                        tint = Color(0xFF0EA5E9),
+                        tokens = tokens,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
                     LiquidGlassIconButton(
                         onClick = { showRupayBenefitsDialog = true },
                         icon = Icons.Rounded.WorkspacePremium,
@@ -185,7 +196,7 @@ fun VaultScreen(
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = if (uiState.isPrivacyMode) "INR ••••••" else "INR ${String.format("%.2f", uiState.spendableBalance)}",
+                                        text = if (uiState.isPrivacyMode || uiState.isForensicsLockoutActive) "INR ••••••" else "INR ${String.format("%.2f", uiState.spendableBalance)}",
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Black,
                                         color = Color.White

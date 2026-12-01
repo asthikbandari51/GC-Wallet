@@ -22,6 +22,8 @@ import javax.inject.Inject
 
 import com.giftvault.app.core.rupay.PnbCardBenefitSummary
 import com.giftvault.app.core.rupay.RupayBenefitTracker
+import com.giftvault.app.core.sensors.StoreMatchResult
+import com.giftvault.app.core.sensors.StoreProximityDetector
 import com.giftvault.app.core.shortcuts.ShortcutHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.content.Context
@@ -54,6 +56,9 @@ data class HomeUiState(
     val rupayBenefitSummaries: List<PnbCardBenefitSummary> = emptyList(),
     val unlinkedVouchers: List<GiftCard> = emptyList(),
     val isPrivacyMode: Boolean = false,
+    val isCounterShieldActive: Boolean = false,
+    val isForensicsLockoutActive: Boolean = false,
+    val storeProximityMatch: StoreMatchResult? = null,
     val isLoading: Boolean = true
 )
 
@@ -75,10 +80,13 @@ class HomeViewModel @Inject constructor(
     private val bankCardRepository: BankCardRepository,
     private val smartIngestionManager: SmartIngestionManager,
     private val themeManager: ThemeManager,
-    private val rupayBenefitTracker: RupayBenefitTracker
+    private val rupayBenefitTracker: RupayBenefitTracker,
+    private val storeProximityDetector: StoreProximityDetector
 ) : ViewModel() {
 
     private val _activeBankCardId = MutableStateFlow<Long?>(null)
+    private val _storeProximityMatch = MutableStateFlow<StoreMatchResult?>(null)
+    private val _dismissedProximityMerchant = MutableStateFlow<String?>(null)
 
     init {
         smartIngestionManager.checkClipboard()
@@ -86,6 +94,26 @@ class HomeViewModel @Inject constructor(
 
     fun onResume() {
         smartIngestionManager.checkClipboard()
+        scanNearbyStoreIfEnabled()
+    }
+
+    fun scanNearbyStoreIfEnabled() {
+        if (!themeManager.isStoreProximityEnabled.value) {
+            _storeProximityMatch.value = null
+            return
+        }
+        viewModelScope.launch {
+            val activeCards = getCardsUseCase.invoke().first().filter { it.status != CardStatus.ARCHIVED && it.balance > 0.0 }
+            val match = storeProximityDetector.scanNearbyStoreMatches(activeCards, themeManager.customMerchantSsids.value)
+            if (match != null && match.merchantName != _dismissedProximityMerchant.value) {
+                _storeProximityMatch.value = match
+            }
+        }
+    }
+
+    fun dismissProximityBanner() {
+        _dismissedProximityMerchant.value = _storeProximityMatch.value?.merchantName
+        _storeProximityMatch.value = null
     }
 
     private val userAndBankBundle: Flow<UserAndBankBundle> = combine(
@@ -109,8 +137,14 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         getCardsUseCase.invoke(),
         userAndBankBundle,
-        rupayBenefitTracker.benefitSummaries
-    ) { rawCards, userData, perkSummaries ->
+        rupayBenefitTracker.benefitSummaries,
+        combine(
+            themeManager.isSnatchProtectionEnabled,
+            themeManager.isUsbForensicsLockoutEnabled,
+            themeManager.isForensicsLockoutTriggered,
+            _storeProximityMatch
+        ) { snatch, usb, triggered, prox -> Pair(snatch || usb, Pair(triggered, prox)) }
+    ) { rawCards, userData, perkSummaries, securityQuad ->
         val activeCardId = userData.activeCardId
         val activeCard = userData.bankCards.find { it.id == activeCardId }
 
@@ -199,6 +233,9 @@ class HomeViewModel @Inject constructor(
             rupayBenefitSummaries = perkSummaries,
             unlinkedVouchers = unlinkedVouchers,
             isPrivacyMode = userData.isPrivacyMode,
+            isCounterShieldActive = securityQuad.first,
+            isForensicsLockoutActive = securityQuad.second.first,
+            storeProximityMatch = securityQuad.second.second,
             isLoading = false
         )
     }.stateIn(
@@ -206,6 +243,11 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState()
     )
+
+    fun toggleCounterShield() {
+        val next = !uiState.value.isCounterShieldActive
+        themeManager.setCounterShieldActive(next)
+    }
 
     fun linkVoucherToCard(voucherId: String, cardId: Long) {
         viewModelScope.launch {

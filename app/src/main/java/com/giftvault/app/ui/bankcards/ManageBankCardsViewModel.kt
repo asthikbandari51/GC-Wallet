@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+import com.giftvault.app.core.haptics.CardHapticProfile
+import com.giftvault.app.core.haptics.CardHapticsManager
 import com.giftvault.app.core.theme.ThemeManager
 
 @Immutable
@@ -60,6 +62,7 @@ data class ManageBankCardsUiState(
     val revealedCardIds: Set<Long> = emptySet(),
     val revealedCvvCardIds: Set<Long> = emptySet(),
     val isPrivacyMode: Boolean = false,
+    val isForensicsLockoutActive: Boolean = false,
     val hideBankCardCvv: Boolean = true,
     val requireAuthForCvv: Boolean = false,
     val errorMessage: String? = null
@@ -68,7 +71,8 @@ data class ManageBankCardsUiState(
 @HiltViewModel
 class ManageBankCardsViewModel @Inject constructor(
     private val bankCardRepository: BankCardRepository,
-    private val themeManager: ThemeManager
+    private val themeManager: ThemeManager,
+    val hapticsManager: CardHapticsManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ManageBankCardsUiState())
@@ -80,15 +84,17 @@ class ManageBankCardsViewModel @Inject constructor(
                 bankCardRepository.getAllBankCards(),
                 themeManager.isPrivacyModeEnabled,
                 themeManager.hideBankCardCvv,
-                themeManager.requireAuthForCvv
-            ) { cards, isPrivacy, hideCvv, reqAuth ->
-                listOf(cards, isPrivacy, hideCvv, reqAuth)
+                themeManager.requireAuthForCvv,
+                themeManager.isForensicsLockoutTriggered
+            ) { cards, isPrivacy, hideCvv, reqAuth, isForensics ->
+                listOf(cards, isPrivacy, hideCvv, reqAuth, isForensics)
             }.collect { values ->
                 @Suppress("UNCHECKED_CAST")
                 val cards = values[0] as List<BankCard>
                 val isPrivacy = values[1] as Boolean
                 val hideCvv = values[2] as Boolean
                 val reqAuth = values[3] as Boolean
+                val isForensics = values[4] as Boolean
 
                 _uiState.update { 
                     it.copy(
@@ -96,6 +102,9 @@ class ManageBankCardsViewModel @Inject constructor(
                         isPrivacyMode = isPrivacy,
                         hideBankCardCvv = hideCvv,
                         requireAuthForCvv = reqAuth,
+                        isForensicsLockoutActive = isForensics,
+                        revealedCardIds = if (isForensics) emptySet() else it.revealedCardIds,
+                        revealedCvvCardIds = if (isForensics) emptySet() else it.revealedCvvCardIds,
                         isLoading = false
                     ) 
                 }

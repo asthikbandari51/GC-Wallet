@@ -38,7 +38,13 @@ data class SettingsUiState(
     val quietHoursEnabled: Boolean = false,
     val quietHoursStart: Int = 22,
     val quietHoursEnd: Int = 7,
-    val hasDecoyPin: Boolean = false
+    val hasDecoyPin: Boolean = false,
+    val isSnatchProtectionEnabled: Boolean = false,
+    val snatchSensitivity: String = "NORMAL",
+    val isUsbForensicsLockoutEnabled: Boolean = false,
+    val isStoreProximityEnabled: Boolean = false,
+    val isCardHapticsEnabled: Boolean = true,
+    val appVersionValue: String = "9.3.0"
 )
 
 @HiltViewModel
@@ -95,19 +101,53 @@ class SettingsViewModel @Inject constructor(
                     expiryAlertDays = expiryDays,
                     excludedCategories = excluded,
                     archivedCards = archived,
-                    appVersion = "9.2.0",
+                    appVersion = "9.3.0",
                     changesSinceLastBackup = changes,
                     isHighContrastOutdoor = highContrast,
                     requireBiometricForSensitive = reqBiometric,
                     quietHoursEnabled = quietHours,
                     quietHoursStart = themeManager.quietHoursStart.value,
                     quietHoursEnd = themeManager.quietHoursEnd.value,
-                    hasDecoyPin = !themeManager.decoyPin.value.isNullOrBlank()
+                    hasDecoyPin = !themeManager.decoyPin.value.isNullOrBlank(),
+                    isSnatchProtectionEnabled = themeManager.isSnatchProtectionEnabled.value,
+                    snatchSensitivity = themeManager.snatchSensitivity.value,
+                    isUsbForensicsLockoutEnabled = themeManager.isUsbForensicsLockoutEnabled.value,
+                    isStoreProximityEnabled = themeManager.isStoreProximityEnabled.value,
+                    isCardHapticsEnabled = themeManager.isCardHapticsEnabled.value
                 )
             }.collect { state ->
                 _uiState.value = state
             }
         }
+    }
+
+    fun setSnatchProtectionEnabled(enabled: Boolean) {
+        themeManager.setSnatchProtectionEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isSnatchProtectionEnabled = enabled)
+    }
+
+    fun setSnatchSensitivity(level: String) {
+        themeManager.setSnatchSensitivity(level)
+        _uiState.value = _uiState.value.copy(snatchSensitivity = level)
+    }
+
+    fun setUsbForensicsLockoutEnabled(enabled: Boolean) {
+        themeManager.setUsbForensicsLockoutEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isUsbForensicsLockoutEnabled = enabled)
+    }
+
+    fun setStoreProximityEnabled(enabled: Boolean) {
+        themeManager.setStoreProximityEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isStoreProximityEnabled = enabled)
+    }
+
+    fun addCustomMerchantSsid(ssidKeyword: String, merchantName: String) {
+        themeManager.addCustomMerchantSsid(ssidKeyword, merchantName)
+    }
+
+    fun setCardHapticsEnabled(enabled: Boolean) {
+        themeManager.setCardHapticsEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isCardHapticsEnabled = enabled)
     }
 
     fun setHighContrastOutdoor(enabled: Boolean) {

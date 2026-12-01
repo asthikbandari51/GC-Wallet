@@ -31,6 +31,8 @@ import com.giftvault.app.ui.components.glass.*
 @Composable
 fun BackupScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToAirGap: (Int) -> Unit = {},
+    initialStegoUri: Uri? = null,
     viewModel: BackupViewModel = hiltViewModel()
 ) {
     val tokens = currentGlassTokens()
@@ -49,8 +51,17 @@ fun BackupScreen(
     var restorePasswordInput by remember { mutableStateOf("") }
     var showRestorePassword by remember { mutableStateOf(false) }
     
+    // Stego incoming share-sheet prompt state
+    var pendingStegoUri by remember(initialStegoUri) { mutableStateOf(initialStegoUri) }
+    var showStegoShareRestoreDialog by remember(initialStegoUri) { mutableStateOf(initialStegoUri != null) }
+    var stegoSharePasswordInput by remember { mutableStateOf("") }
+
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         uri?.let { viewModel.performExport(exportPassword, it) }
+    }
+
+    val shamirExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        uri?.let { viewModel.performShamirExport(it, context) }
     }
     
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -370,6 +381,10 @@ fun BackupScreen(
 
             // Steganographic Photo Hide Section
             var stegoPassword by remember { mutableStateOf("") }
+            var selectedCarrierUri by remember { mutableStateOf<Uri?>(null) }
+            val stegoCarrierLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+                selectedCarrierUri = uri
+            }
             val stegoImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
                 uri?.let { viewModel.performStegoImport(stegoPassword, it, context) }
             }
@@ -396,9 +411,18 @@ fun BackupScreen(
                         )
                     }
                     Text(
-                        "Conceals your encrypted wallet inside an ordinary scenic photo in your device photo gallery for plausible deniability.",
+                        "Conceals your encrypted wallet inside any ordinary gallery photo (or generated art) using lossless PNG LSB encoding.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
+                    )
+
+                    LiquidGlassButton(
+                        onClick = { stegoCarrierLauncher.launch("image/*") },
+                        text = if (selectedCarrierUri != null) "Custom Gallery Photo Selected ✓" else "Choose Any Gallery Photo (Optional)",
+                        icon = Icons.Rounded.PhotoLibrary,
+                        style = GlassButtonStyle.SUBTLE,
+                        modifier = Modifier.fillMaxWidth(),
+                        tokens = tokens
                     )
 
                     OutlinedTextField(
@@ -419,7 +443,7 @@ fun BackupScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         LiquidGlassButton(
-                            onClick = { viewModel.performStegoExport(stegoPassword) },
+                            onClick = { viewModel.performStegoExport(stegoPassword, selectedCarrierUri) },
                             modifier = Modifier.weight(1f),
                             style = GlassButtonStyle.PRIMARY,
                             enabled = !uiState.isExporting && !uiState.isImporting,
@@ -439,6 +463,93 @@ fun BackupScreen(
                         ) {
                             Text("Extract Photo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tokens.primaryAccent)
                         }
+                    }
+                }
+            }
+
+            // Animated QR Fountain Code Streaming Card
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                tokens = tokens
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Animated QR Fountain Stream", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                    }
+                    Text(
+                        "Transfer your entire encrypted wallet across two phones using continuous Luby Transform QR frames—zero Wi-Fi, Bluetooth, or NFC needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiquidGlassButton(
+                            onClick = { onNavigateToAirGap(0) },
+                            text = "Stream TX",
+                            style = GlassButtonStyle.PRIMARY,
+                            modifier = Modifier.weight(1f),
+                            height = 42.dp,
+                            tokens = tokens
+                        )
+                        LiquidGlassButton(
+                            onClick = { onNavigateToAirGap(1) },
+                            text = "Scan RX",
+                            style = GlassButtonStyle.SECONDARY,
+                            modifier = Modifier.weight(1f),
+                            height = 42.dp,
+                            tokens = tokens
+                        )
+                    }
+                }
+            }
+
+            // Shamir's Secret Sharing (3-of-5 Paper Shards) Card
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                tokens = tokens
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.GridView, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Shamir 3-of-5 Paper Shards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                    }
+                    Text(
+                        "Splits a 256-bit Master Key into 5 printable QR shards. Any 3 shards unlock your wallet offline; 1 or 2 reveal zero information.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiquidGlassButton(
+                            onClick = { shamirExportLauncher.launch("giftvault_shamir.giftvault") },
+                            text = "Create 5 Shards",
+                            style = GlassButtonStyle.PRIMARY,
+                            modifier = Modifier.weight(1f),
+                            height = 42.dp,
+                            enabled = !uiState.isExporting,
+                            tokens = tokens
+                        )
+                        LiquidGlassButton(
+                            onClick = { onNavigateToAirGap(3) },
+                            text = "Recover (3/5)",
+                            style = GlassButtonStyle.SECONDARY,
+                            modifier = Modifier.weight(1f),
+                            height = 42.dp,
+                            tokens = tokens
+                        )
                     }
                 }
             }
@@ -515,6 +626,63 @@ fun BackupScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     singleLine = true
+                )
+            }
+        }
+    }
+
+    // Modal Dialog: Shared Steganographic Photo Extraction Prompt
+    if (showStegoShareRestoreDialog && pendingStegoUri != null) {
+        LiquidGlassDialog(
+            onDismissRequest = {
+                showStegoShareRestoreDialog = false
+                pendingStegoUri = null
+            },
+            title = "Hidden Vault Photo Detected",
+            tokens = tokens,
+            confirmButton = {
+                LiquidGlassButton(
+                    onClick = {
+                        val uri = pendingStegoUri
+                        if (uri != null && stegoSharePasswordInput.isNotBlank()) {
+                            showStegoShareRestoreDialog = false
+                            viewModel.performStegoImport(stegoSharePasswordInput, uri, context)
+                            pendingStegoUri = null
+                        }
+                    },
+                    text = "Extract & Restore",
+                    icon = Icons.Rounded.Key,
+                    style = GlassButtonStyle.PRIMARY,
+                    tokens = tokens,
+                    enabled = stegoSharePasswordInput.isNotBlank()
+                )
+            },
+            dismissButton = {
+                LiquidGlassButton(
+                    onClick = {
+                        showStegoShareRestoreDialog = false
+                        pendingStegoUri = null
+                    },
+                    text = "Cancel",
+                    style = GlassButtonStyle.SUBTLE,
+                    tokens = tokens
+                )
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "GiftVault detected an encrypted wallet concealed inside the shared image. Enter your steganography password to restore:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary
+                )
+                OutlinedTextField(
+                    value = stegoSharePasswordInput,
+                    onValueChange = { stegoSharePasswordInput = it },
+                    label = { Text("Steganography Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

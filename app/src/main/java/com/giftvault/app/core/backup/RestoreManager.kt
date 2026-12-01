@@ -113,21 +113,25 @@ class RestoreManager @Inject constructor(
             val inputStream = context.contentResolver.openInputStream(sourceUri)
                 ?: return@withContext Result.failure(IllegalStateException("Unable to open input stream for Uri: $sourceUri"))
 
-            val salt = ByteArray(16)
-            val iv = ByteArray(12)
+            val fullBytes = inputStream.use { it.readBytes() }
+            importEncryptedBytes(password, fullBytes)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
-            val encryptedBytes = inputStream.use { ins ->
-                val readSaltSuccess = readExactBytes(ins, salt)
-                val readIvSuccess = readExactBytes(ins, iv)
-                if (!readSaltSuccess || !readIvSuccess) {
-                    return@withContext Result.failure(IllegalArgumentException("Invalid or truncated .giftvault backup file"))
-                }
-                ins.readBytes()
+    suspend fun importEncryptedBytes(password: String, fullBytes: ByteArray): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            if (password.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Password cannot be empty"))
+            }
+            if (fullBytes.size <= 28) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid or truncated .giftvault backup payload"))
             }
 
-            if (encryptedBytes.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Backup file contains no encrypted payload"))
-            }
+            val salt = fullBytes.copyOfRange(0, 16)
+            val iv = fullBytes.copyOfRange(16, 28)
+            val encryptedBytes = fullBytes.copyOfRange(28, fullBytes.size)
 
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
             val spec = PBEKeySpec(password.toCharArray(), salt, 65536, 256)
@@ -142,44 +146,44 @@ class RestoreManager @Inject constructor(
                 return@withContext Result.failure(IllegalArgumentException("Incorrect password or corrupted backup file"))
             }
 
-            val jsonStr = String(decryptedBytes, StandardCharsets.UTF_8)
-            val backupData = try {
-                json.decodeFromString<BackupData>(jsonStr)
+            val count = restoreFromJsonBytes(decryptedBytes)
+            Result.success(count)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importWithMasterKey(masterKey32: ByteArray, sourceUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                ?: return@withContext Result.failure(IllegalStateException("Unable to open backup file"))
+            val fullBytes = inputStream.use { it.readBytes() }
+            importWithMasterKeyBytes(masterKey32, fullBytes)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importWithMasterKeyBytes(masterKey32: ByteArray, fullBytes: ByteArray): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            require(masterKey32.size == 32) { "Invalid Master Key length" }
+            if (fullBytes.size <= 28) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid or truncated backup file"))
+            }
+            val iv = fullBytes.copyOfRange(16, 28)
+            val encryptedBytes = fullBytes.copyOfRange(28, fullBytes.size)
+
+            val secretKey = SecretKeySpec(masterKey32, "AES")
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+            val decryptedBytes = try {
+                cipher.doFinal(encryptedBytes)
             } catch (e: Exception) {
-                return@withContext Result.failure(IllegalStateException("Failed to parse backup content: ${e.localizedMessage}"))
+                return@withContext Result.failure(IllegalArgumentException("Master key shards do not match this backup file"))
             }
 
-            val preparedCards = backupData.cards.map { reEncryptCardForDevice(it) }
-            val preparedBankCards = backupData.bankCards.map { reEncryptBankCardForDevice(it) }
-            val validCardIds = preparedCards.map { it.id }.toSet()
-
-            db.withTransaction {
-                receiptDao.deleteAllReceipts()
-                transactionDao.deleteAllTransactions()
-                reminderDao.deleteAllReminders()
-                cardDao.deleteAllCards()
-                if (preparedBankCards.isNotEmpty()) {
-                    bankCardDao.deleteAll()
-                }
-                if (backupData.claims.isNotEmpty()) {
-                    truzteeClaimDao.deleteAll()
-                }
-                if (backupData.perkQuotas.isNotEmpty()) {
-                    perkQuotaDao.deleteAll()
-                }
-
-                preparedCards.forEach { cardDao.insertCard(it) }
-                backupData.transactions.filter { it.cardId in validCardIds }.forEach { transactionDao.insertTransaction(it) }
-                backupData.reminders.filter { it.cardId in validCardIds }.forEach { reminderDao.insertReminder(it) }
-                backupData.receipts.filter { it.cardId in validCardIds }.forEach { receiptDao.insertReceipt(it) }
-                preparedBankCards.forEach { bankCardDao.insertBankCard(it) }
-                backupData.claims.forEach { truzteeClaimDao.insertClaim(it) }
-                if (backupData.perkQuotas.isNotEmpty()) {
-                    perkQuotaDao.insertAll(backupData.perkQuotas)
-                }
-            }
-
-            Result.success(preparedCards.size + preparedBankCards.size)
+            val count = restoreFromJsonBytes(decryptedBytes)
+            Result.success(count)
         } catch (e: Exception) {
             Result.failure(e)
         }

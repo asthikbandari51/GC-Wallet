@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.giftvault.app.core.templates.ColorEngine
 import com.giftvault.app.core.templates.TemplateRegistry
+import com.giftvault.app.ui.components.glass.CardPatinaFrostOverlay
+import com.giftvault.app.ui.components.glass.computeHoursUntilExpiry
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -153,6 +155,18 @@ fun GiftCardVisual(
                         )
                     }
                 }
+            }
+
+            // Card Patina & Expiry Frost Visual Aging (<= 48h develops refractive frost edge)
+            val hoursUntilExpiry = remember(expiryDate) { computeHoursUntilExpiry(expiryDate) }
+            val patinaScore = remember(balance, isRevealed) { if (balance > 0) 0.45f else 0.15f }
+            if (!isThumbnail) {
+                CardPatinaFrostOverlay(
+                    hoursUntilExpiry = hoursUntilExpiry,
+                    iridescenceStrength = patinaScore,
+                    cornerRadius = 20.dp,
+                    showFrostPill = !compactMode
+                )
             }
 
             // GIFT CARD badge

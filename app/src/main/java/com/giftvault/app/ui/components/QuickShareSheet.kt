@@ -7,8 +7,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,11 +54,12 @@ fun QuickShareSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 22.dp)
                     .padding(top = 12.dp, bottom = 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // iOS Frosted Drag Handle
                 Box(
@@ -105,6 +111,45 @@ fun QuickShareSheet(
                     tokens = tokens,
                     onClick = {
                         onSelectShareMode(ShareMode.TRUSTED_UNMASKED)
+                        onDismiss()
+                    }
+                )
+
+                // Option 3: Acoustic / Ultrasonic Chirp Beam
+                ShareGlassOptionCard(
+                    title = "Acoustic Chirp Beam (Offline Audio)",
+                    subtitle = "Beam card code & PIN via 2-second speaker chirp to nearby friend's mic",
+                    icon = Icons.Rounded.GraphicEq,
+                    iconGradient = listOf(Color(0xFF0EA5E9), Color(0xFF3B82F6)),
+                    tokens = tokens,
+                    onClick = {
+                        onSelectShareMode(ShareMode.ACOUSTIC_CHIRP)
+                        onDismiss()
+                    }
+                )
+
+                // Option 4: Time-Bombed Burner QR (15m / 1-View)
+                ShareGlassOptionCard(
+                    title = "Burner QR Pass (15-Min / 1-View)",
+                    subtitle = "Offline self-destructing QR card for GiftVault Pro users",
+                    icon = Icons.Rounded.QrCode2,
+                    iconGradient = listOf(Color(0xFFF97316), Color(0xFFEF4444)),
+                    tokens = tokens,
+                    onClick = {
+                        onSelectShareMode(ShareMode.BURNER_QR)
+                        onDismiss()
+                    }
+                )
+
+                // Option 5: Time-Bombed Offline HTML Pass
+                ShareGlassOptionCard(
+                    title = "Burner Offline HTML Pass",
+                    subtitle = "Self-expiring HTML card readable in any browser without installing GiftVault",
+                    icon = Icons.Rounded.LocalFireDepartment,
+                    iconGradient = listOf(Color(0xFFE11D48), Color(0xFF9333EA)),
+                    tokens = tokens,
+                    onClick = {
+                        onSelectShareMode(ShareMode.BURNER_HTML)
                         onDismiss()
                     }
                 )

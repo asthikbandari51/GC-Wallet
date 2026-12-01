@@ -270,6 +270,86 @@ class SteganographyManager @Inject constructor(
     }
 
     /**
+     * Loads a user-chosen gallery photo as an uncompressed ARGB_8888 bitmap.
+     * Automatically upscales cleanly if the carrier image lacks enough pixel capacity for [requiredPayloadBytes].
+     */
+    suspend fun loadCarrierBitmapFromUri(uri: Uri, requiredPayloadBytes: Int): Bitmap = withContext(Dispatchers.IO) {
+        val options = BitmapFactory.Options().apply {
+            inPremultiplied = false
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val raw = context.contentResolver.openInputStream(uri)?.use { ins ->
+            BitmapFactory.decodeStream(ins, null, options)
+        } ?: throw IllegalArgumentException("Could not decode selected carrier photo")
+
+        val decoded = if (raw.config != Bitmap.Config.ARGB_8888) {
+            val copy = raw.copy(Bitmap.Config.ARGB_8888, true)
+            raw.recycle()
+            copy
+        } else {
+            raw
+        }
+
+        if (maxPayloadBytes(decoded.width, decoded.height) >= requiredPayloadBytes) {
+            return@withContext decoded
+        }
+
+        val minPixelsNeeded = ((requiredPayloadBytes + HEADER_SIZE + 16) * 8L / 3L) + 1024L
+        val currentPixels = decoded.width.toLong() * decoded.height.toLong()
+        val scale = kotlin.math.sqrt(minPixelsNeeded.toDouble() / currentPixels.coerceAtLeast(1L).toDouble()).coerceAtLeast(1.1)
+        val newW = (decoded.width * scale).toInt().coerceAtLeast(decoded.width + 100)
+        val newH = (decoded.height * scale).toInt().coerceAtLeast(decoded.height + 100)
+        val scaled = Bitmap.createScaledBitmap(decoded, newW, newH, true)
+        if (scaled != decoded) decoded.recycle()
+        scaled
+    }
+
+    /**
+     * Fast non-destructive check to determine whether a shared gallery image contains a GiftVault GVST header.
+     */
+    fun containsStegoHeader(uri: Uri): Boolean {
+        return try {
+            val options = BitmapFactory.Options().apply {
+                inPremultiplied = false
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bitmap = context.contentResolver.openInputStream(uri)?.use { ins ->
+                BitmapFactory.decodeStream(ins, null, options)
+            } ?: return false
+            val neededPixels = 12 // 4 bytes magic = 32 bits -> 11 pixels * 3 RGB LSBs = 33 bits
+            if (bitmap.width * bitmap.height < neededPixels) {
+                bitmap.recycle()
+                return false
+            }
+            val headerBytes = ByteArray(4)
+            var bitIndex = 0
+            var idx = 0
+            while (bitIndex < 32) {
+                val x = idx % bitmap.width
+                val y = idx / bitmap.width
+                val pixel = bitmap.getPixel(x, y)
+                val channels = intArrayOf((pixel ushr 16) and 0xFF, (pixel ushr 8) and 0xFF, pixel and 0xFF)
+                for (ch in channels) {
+                    if (bitIndex < 32) {
+                        val bit = ch and 1
+                        val bytePos = bitIndex / 8
+                        val bitPos = 7 - (bitIndex % 8)
+                        headerBytes[bytePos] = (headerBytes[bytePos].toInt() or (bit shl bitPos)).toByte()
+                        bitIndex++
+                    }
+                }
+                idx++
+            }
+            bitmap.recycle()
+            headerBytes.contentEquals(MAGIC_BYTES)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Saves a lossless PNG to device Pictures / DCIM gallery.
      */
     suspend fun saveStegoImageToGallery(bitmap: Bitmap, filename: String = "IMG_VAULT_${System.currentTimeMillis()}.png"): Uri? = withContext(Dispatchers.IO) {

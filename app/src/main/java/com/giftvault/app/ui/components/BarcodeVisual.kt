@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,8 +28,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -53,6 +56,7 @@ fun BarcodeDialog(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var selectedSymbology by remember { mutableStateOf(BarcodeSymbology.CODE_128) }
+    var laserBeatEnabled by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -122,11 +126,37 @@ fun BarcodeDialog(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Symbology Switcher Pills
+                    // Symbology Switcher + Experimental Laser-Beat Pill
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (laserBeatEnabled) Color(0xFFF59E0B) else Color(0xFFFEF3C7),
+                                modifier = Modifier.clickable { laserBeatEnabled = !laserBeatEnabled }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Bolt,
+                                        contentDescription = null,
+                                        tint = if (laserBeatEnabled) Color.White else Color(0xFFB45309),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (laserBeatEnabled) "Laser-Beat ON" else "Laser-Beat",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (laserBeatEnabled) Color.White else Color(0xFFB45309)
+                                    )
+                                }
+                            }
+                        }
                         items(BarcodeSymbology.entries.toTypedArray()) { symbology ->
                             val isSelected = symbology == selectedSymbology
                             Surface(
@@ -164,6 +194,7 @@ fun BarcodeDialog(
                             DynamicBarcodeCanvas(
                                 code = cardNumber.ifBlank { "00000000" },
                                 symbology = selectedSymbology,
+                                laserBeatMode = laserBeatEnabled,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(if (selectedSymbology.is2D) 160.dp else 90.dp)
@@ -245,8 +276,29 @@ fun BarcodeDialog(
 fun DynamicBarcodeCanvas(
     code: String,
     symbology: BarcodeSymbology,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    laserBeatMode: Boolean = false
 ) {
+    var beatPhase by remember { mutableStateOf(0) }
+    LaunchedEffect(laserBeatMode) {
+        if (laserBeatMode) {
+            while (true) {
+                beatPhase = (beatPhase + 1) % 4
+                delay(42) // ~24 Hz micro-oscillation to break static OLED specular glare for red-laser guns
+            }
+        } else {
+            beatPhase = 0
+        }
+    }
+
+    val offsetPx = when (beatPhase) {
+        1 -> 3
+        2 -> -3
+        3 -> 2
+        else -> 0
+    }
+    val beatBgColor = if (laserBeatMode && beatPhase == 2) Color(0xFFFDFEFE) else Color.White
+
     val bitMatrix = remember(code, symbology) {
         try {
             val writer = MultiFormatWriter()
@@ -264,7 +316,11 @@ fun DynamicBarcodeCanvas(
     }
 
     if (bitMatrix != null) {
-        Canvas(modifier = modifier) {
+        Canvas(
+            modifier = modifier
+                .background(beatBgColor)
+                .offset { IntOffset(offsetPx, 0) }
+        ) {
             val canvasWidth = size.width
             val canvasHeight = size.height
             val matrixWidth = bitMatrix.width
@@ -287,7 +343,7 @@ fun DynamicBarcodeCanvas(
         }
     } else {
         // Graceful fallback linear canvas
-        Code128BarcodeCanvas(code = code, modifier = modifier)
+        Code128BarcodeCanvas(code = code, modifier = modifier.offset { IntOffset(offsetPx, 0) })
     }
 }
 

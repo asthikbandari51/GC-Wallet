@@ -50,6 +50,7 @@ data class VaultUiState(
     val showFavoritesOnly: Boolean = false,
     val showArchivedOnly: Boolean = false,
     val isPrivacyMode: Boolean = false,
+    val isForensicsLockoutActive: Boolean = false,
     val excludedCategories: Set<String> = emptySet(),
     val spendableBalance: Double = 0.0,
     val isLoading: Boolean = true
@@ -78,10 +79,18 @@ class VaultViewModel @Inject constructor(
             combine(
                 getCardsUseCase(),
                 themeManager.isPrivacyModeEnabled,
+                themeManager.isForensicsLockoutTriggered,
                 themeManager.excludedCategoriesFromBalance
-            ) { cards, isPrivacy, excludedCats ->
-                Triple(cards, isPrivacy, excludedCats)
-            }.collect { (cards, isPrivacy, excludedCats) ->
+            ) { cards, isPrivacy, isForensics, excludedCats ->
+                listOf(cards, isPrivacy, isForensics, excludedCats)
+            }.collect { values ->
+                @Suppress("UNCHECKED_CAST")
+                val cards = values[0] as List<GiftCard>
+                val isPrivacy = values[1] as Boolean
+                val isForensics = values[2] as Boolean
+                @Suppress("UNCHECKED_CAST")
+                val excludedCats = values[3] as Set<String>
+
                 val activeCards = cards.filter { it.status != CardStatus.ARCHIVED }
                 val spendableCards = activeCards.filter { card ->
                     !excludedCats.any { excl ->
@@ -95,6 +104,7 @@ class VaultViewModel @Inject constructor(
                     it.copy(
                         cards = cards, 
                         isPrivacyMode = isPrivacy, 
+                        isForensicsLockoutActive = isForensics,
                         excludedCategories = excludedCats,
                         spendableBalance = spendableTotal,
                         isLoading = false

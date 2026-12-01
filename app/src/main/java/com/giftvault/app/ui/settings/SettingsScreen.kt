@@ -57,6 +57,9 @@ fun SettingsScreen(
     onNavigateToManageCards: () -> Unit = {},
     onNavigateToRuPayRedeem: () -> Unit = {},
     onNavigateToClaims: () -> Unit = {},
+    onNavigateToArXRay: () -> Unit = {},
+    onNavigateToAirGap: () -> Unit = {},
+    onNavigateToTripMaximizer: () -> Unit = {},
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -74,6 +77,11 @@ fun SettingsScreen(
     var showDecoyPinDialog by remember { mutableStateOf(false) }
     var decoyPinInput by remember { mutableStateOf("") }
     var showQuietHoursDialog by remember { mutableStateOf(false) }
+    var showCustomSsidDialog by remember { mutableStateOf(false) }
+
+    val nearbyWifiPermLauncher = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    } else null
 
     Scaffold(
         topBar = {
@@ -198,6 +206,93 @@ fun SettingsScreen(
                     subtitle = if (uiState.hasDecoyPin) "Secondary PIN active • Opens decoy profile under duress" else "Disabled • Configure a secondary PIN that opens an isolated decoy wallet",
                     icon = Icons.Rounded.Shield,
                     onClick = { showDecoyPinDialog = true }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "Snatch-and-Run Dead-Man Switch",
+                    subtitle = "Detects sudden snatch/sprint jerk acceleration -> instant lock, RAM wipe & clipboard clear",
+                    checked = uiState.isSnatchProtectionEnabled,
+                    onCheckedChange = { viewModel.setSnatchProtectionEnabled(it) }
+                )
+                if (uiState.isSnatchProtectionEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassChip(
+                            selected = uiState.snatchSensitivity == "NORMAL",
+                            onClick = { viewModel.setSnatchSensitivity("NORMAL") },
+                            label = "Normal Sensitivity",
+                            tokens = tokens
+                        )
+                        LiquidGlassChip(
+                            selected = uiState.snatchSensitivity == "HIGH",
+                            onClick = { viewModel.setSnatchSensitivity("HIGH") },
+                            label = "High Sensitivity",
+                            tokens = tokens
+                        )
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "USB / ADB Forensics Lockout",
+                    subtitle = "Automatically mask card codes, PINs & CVVs whenever USB debugging or USB data host is active",
+                    checked = uiState.isUsbForensicsLockoutEnabled,
+                    onCheckedChange = { viewModel.setUsbForensicsLockoutEnabled(it) }
+                )
+            }
+
+            // ✨ Sensors, AR & Tactile UX
+            SettingsGlassCard(title = "Sensors, AR & Tactile UX", icon = Icons.Rounded.Sensors) {
+                SettingsSwitchRow(
+                    title = "Card Material Waveform Haptics",
+                    subtitle = "Metal thud for RuPay/metal cards, paper snap for vouchers, glass clink for modals",
+                    checked = uiState.isCardHapticsEnabled,
+                    onCheckedChange = { viewModel.setCardHapticsEnabled(it) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsSwitchRow(
+                    title = "Store Wi-Fi / BLE Proximity Pill (Zero-GPS)",
+                    subtitle = "Detects nearby store SSIDs offline without location history to surface relevant vouchers",
+                    checked = uiState.isStoreProximityEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            nearbyWifiPermLauncher?.launch(
+                                arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_SCAN)
+                            )
+                        }
+                        viewModel.setStoreProximityEnabled(enabled)
+                    }
+                )
+                if (uiState.isStoreProximityEnabled) {
+                    Spacer(Modifier.height(6.dp))
+                    SettingsClickableRow(
+                        title = "Add Custom Store Wi-Fi Trigger",
+                        subtitle = "Map a local mall or store SSID keyword to one of your voucher brands",
+                        icon = Icons.Rounded.Wifi,
+                        onClick = { showCustomSsidDialog = true }
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "AR Card X-Ray Viewfinder",
+                    subtitle = "Point camera at physical cards to float live Liquid Glass perk & spend badges",
+                    icon = Icons.Rounded.ViewInAr,
+                    onClick = onNavigateToArXRay
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "Air-Gapped Transfer Hub",
+                    subtitle = "Animated Fountain QR stream, Ultrasonic Chirp RX, & Shamir 3-of-5 recovery",
+                    icon = Icons.Rounded.QrCode2,
+                    onClick = onNavigateToAirGap
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = tokens.border.copy(alpha = 0.4f))
+                SettingsClickableRow(
+                    title = "Trip & Perk Maximizer Solver",
+                    subtitle = "Optimize multi-city RuPay lounge visits, spa/golf perks & voucher stacking offline",
+                    icon = Icons.Rounded.FlightTakeoff,
+                    onClick = onNavigateToTripMaximizer
                 )
             }
 
@@ -816,6 +911,59 @@ fun SettingsScreen(
                         color = tokens.textSecondary
                     )
                 }
+            }
+        }
+    }
+
+    // ── Custom Store Wi-Fi SSID Dialog ──
+    if (showCustomSsidDialog) {
+        var ssidKw by remember { mutableStateOf("") }
+        var merchantName by remember { mutableStateOf("") }
+        LiquidGlassDialog(
+            onDismissRequest = { showCustomSsidDialog = false },
+            title = "Add Store SSID Trigger",
+            tokens = tokens,
+            confirmButton = {
+                LiquidGlassButton(
+                    onClick = {
+                        viewModel.addCustomMerchantSsid(ssidKw, merchantName)
+                        showCustomSsidDialog = false
+                        Toast.makeText(context, "Custom store trigger saved", Toast.LENGTH_SHORT).show()
+                    },
+                    text = "Save Rule",
+                    style = GlassButtonStyle.PRIMARY,
+                    enabled = ssidKw.isNotBlank() && merchantName.isNotBlank(),
+                    tokens = tokens
+                )
+            },
+            dismissButton = {
+                LiquidGlassButton(
+                    onClick = { showCustomSsidDialog = false },
+                    text = "Cancel",
+                    style = GlassButtonStyle.SUBTLE,
+                    tokens = tokens
+                )
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = ssidKw,
+                    onValueChange = { ssidKw = it },
+                    label = { Text("Wi-Fi SSID / Beacon Keyword") },
+                    placeholder = { Text("e.g. Starbucks_Guest", color = tokens.textTertiary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = merchantName,
+                    onValueChange = { merchantName = it },
+                    label = { Text("Matching Gift Card Brand") },
+                    placeholder = { Text("e.g. Starbucks", color = tokens.textTertiary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

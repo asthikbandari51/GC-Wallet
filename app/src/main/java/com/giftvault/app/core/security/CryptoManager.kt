@@ -89,4 +89,14 @@ class CryptoManager @Inject constructor() {
             return ""
         }
     }
+
+    /**
+     * Immediately purges decrypted sensitive values and cached key references from RAM.
+     */
+    fun wipeRamCache() {
+        synchronized(this) {
+            decryptionCache.clear()
+            cachedSecretKey = null
+        }
+    }
 }
